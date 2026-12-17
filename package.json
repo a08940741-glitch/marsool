@@ -1,0 +1,12 @@
+{
+  "name": "marsool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "مرسول: توصيل الماكلة فبني ملال",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "devDependencies": {
+    "@babel/standalone": "7.24.7"
+  }
+}

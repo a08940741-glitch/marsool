@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#0B1220" />
+<meta name="description" content="مرسول: توصيل الماكلة فبني ملال" />
+<title>مرسول</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=El+Messiri:wght@500;600;700&family=Cairo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+  :root {
+    --void: #0B1220;
+    --panel: #111A2E;
+    --panelRaised: #16213A;
+    --hairline: #22304C;
+    --ink: #EAF1FC;
+    --inkMuted: #8CA0C4;
+    --inkFaint: #5C6E90;
+    --accent: #4C8DFF;
+    --accentSoft: rgba(76,141,255,0.16);
+    --olive: #3FB88B;
+    --oliveSoft: rgba(63,184,139,0.16);
+    --rust: #E5484D;
+    --rustSoft: rgba(229,72,77,0.14);
+  }
+  /* This is an intentionally always-dark, branded experience —
+     both schemes resolve to the same blue-dark palette. */
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) { color-scheme: dark; }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; }
+
+  /* 🇲🇦 Moroccan visual identity: zellige-inspired geometry, warm red/green accents,
+     while keeping the existing dark-blue product UI and all application logic intact. */
+  body {
+    background:
+      radial-gradient(circle at 15% 0%, rgba(193, 39, 45, 0.13), transparent 28%),
+      radial-gradient(circle at 90% 100%, rgba(0, 98, 51, 0.12), transparent 30%),
+      var(--void);
+  }
+  .morocco-brand-line {
+    height: 3px;
+    background: linear-gradient(90deg, #C1272D 0 48%, #006233 48% 100%);
+    box-shadow: 0 0 18px rgba(193,39,45,.18);
+  }
+  .moroccan-card {
+    position: relative;
+    overflow: hidden;
+  }
+  .moroccan-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: .07;
+    background-image:
+      linear-gradient(45deg, transparent 46%, #C1272D 47%, #C1272D 53%, transparent 54%),
+      linear-gradient(-45deg, transparent 46%, #006233 47%, #006233 53%, transparent 54%);
+    background-size: 28px 28px;
+    mask-image: linear-gradient(to bottom, #000, transparent 70%);
+  }
+  .moroccan-chip {
+    border: 1px solid rgba(193,39,45,.35);
+    background: linear-gradient(135deg, rgba(193,39,45,.13), rgba(0,98,51,.10));
+  }
+  .moroccan-accent { color: #F2C94C; }
+  .moroccan-btn {
+    background: linear-gradient(135deg, #C1272D, #9E2025);
+    box-shadow: 0 8px 24px rgba(193,39,45,.20);
+  }
+  .moroccan-btn:active { transform: scale(.97); }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--void); overflow-x: hidden; }
+  body { font-family: 'Cairo', sans-serif; }
+  .f-display { font-family: 'El Messiri', 'Cairo', sans-serif; }
+  .f-body { font-family: 'Cairo', sans-serif; }
+  ::-webkit-scrollbar { width: 0; height: 0; }
+
+  @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes scaleIn { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+  @keyframes popIn { 0% { opacity: 0; transform: scale(0.5); } 60% { opacity: 1; transform: scale(1.08); } 100% { transform: scale(1); } }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes toastOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-14px); } }
+  @keyframes ringPulse { 0% { box-shadow: 0 0 0 0 var(--accentSoft); } 70% { box-shadow: 0 0 0 10px rgba(76,141,255,0); } 100% { box-shadow: 0 0 0 0 rgba(76,141,255,0); } }
+  @keyframes shimmer { 0% { background-position: -200px 0; } 100% { background-position: 200px 0; } }
+  @keyframes shakeX { 10%,90% { transform: translateX(-1px); } 20%,80% { transform: translateX(2px); } 30%,50%,70% { transform: translateX(-4px); } 40%,60% { transform: translateX(4px); } }
+  @keyframes pulseOpacity { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  @keyframes slideUpIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+  .anim-pulse { animation: pulseOpacity 1.3s ease-in-out infinite; }
+  .anim-slide-up { animation: slideUpIn 0.25s cubic-bezier(0.22,1,0.36,1) both; }
+
+  .anim-fade-slide { animation: fadeSlideIn 0.28s ease both; }
+  .anim-fade { animation: fadeIn 0.2s ease both; }
+  .anim-scale-in { animation: scaleIn 0.22s cubic-bezier(.2,.8,.3,1.2) both; }
+  .anim-pop { animation: popIn 0.45s cubic-bezier(.2,.8,.3,1.4) both; }
+  .anim-toast-in { animation: toastIn 0.25s ease both; }
+  .anim-toast-out { animation: toastOut 0.2s ease both; }
+  .anim-pulse-ring { animation: ringPulse 1.6s ease-out infinite; }
+  .skeleton { background: linear-gradient(90deg, var(--panel) 25%, var(--panelRaised) 37%, var(--panel) 63%); background-size: 400px 100%; animation: shimmer 1.4s ease infinite; }
+  .shake { animation: shakeX 0.4s ease both; }
+
+  .btn-press {
+    transition: transform 0.14s cubic-bezier(.2,.8,.2,1), opacity 0.16s ease, background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease, filter 0.22s ease;
+    -webkit-tap-highlight-color: transparent;
+    position: relative;
+    overflow: hidden;
+  }
+  .btn-press:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+  .btn-press:active:not(:disabled) { transform: scale(0.965); filter: brightness(.98); }
+  .btn-press:disabled { cursor: not-allowed; }
+  .tap { transition: transform 0.13s cubic-bezier(.2,.8,.2,1), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease; -webkit-tap-highlight-color: transparent; }
+  .tap:hover { box-shadow: 0 5px 18px rgba(0,0,0,.16); }
+  .tap:active { transform: scale(0.965); }
+  .card-tap { transition: transform 0.16s cubic-bezier(.2,.8,.2,1), border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease; }
+  .card-tap:hover { border-color: rgba(76,141,255,.42) !important; box-shadow: 0 12px 30px rgba(0,0,0,.18); }
+  .card-tap:active { transform: scale(0.985); }
+
+  button, input, textarea, select { font-family: inherit; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button { -webkit-tap-highlight-color: transparent; }
+  ::selection { background: var(--accent); color: var(--void); }
+
+  .app-shell { position: relative; isolation: isolate; }
+  .app-shell::before { content: ""; position: fixed; inset: -20% -10% auto; height: 360px; pointer-events: none; z-index: -1; background: radial-gradient(circle at 50% 0%, rgba(76,141,255,.13), transparent 62%); }
+  .surface-card { background: linear-gradient(145deg, rgba(22,33,58,.98), rgba(17,26,46,.98)); border: 1px solid rgba(140,160,196,.12); box-shadow: 0 12px 32px rgba(0,0,0,.16); }
+  .status-current { animation: ringPulse 1.8s ease-out infinite; }
+  .status-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; background: currentColor; box-shadow: 0 0 0 4px rgba(76,141,255,.10); }
+  .order-alert { animation: orderAlertIn .42s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes orderAlertIn { from { opacity: 0; transform: translateY(18px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  @keyframes softGlow { 0%,100% { box-shadow: 0 0 0 0 rgba(76,141,255,0); } 50% { box-shadow: 0 0 0 7px rgba(76,141,255,.08); } }
+  .soft-glow { animation: softGlow 2.2s ease-in-out infinite; }
+  .success-check { animation: popIn .38s cubic-bezier(.2,.8,.25,1.35) both; }
+  /* MORSOUL UX polish — lightweight, shared visual language */
+  html { scroll-behavior: smooth; }
+  .app-shell { --safe-bottom: env(safe-area-inset-bottom, 0px); }
+  .app-shell::after { content:""; position:absolute; inset:0; pointer-events:none; border-radius:inherit; box-shadow: inset 0 1px 0 rgba(255,255,255,.035); z-index:20; }
+  .btn-press, .tap, .card-tap { will-change: transform; }
+  .btn-press:disabled { opacity:.52; filter:saturate(.7); box-shadow:none !important; }
+  .btn-press[data-loading="true"] { cursor:wait; pointer-events:none; }
+  .btn-press[data-loading="true"]::after { content:""; width:14px; height:14px; border:2px solid currentColor; border-top-color:transparent; border-radius:50%; display:inline-block; vertical-align:-2px; margin-inline-start:8px; animation: morsoulSpin .65s linear infinite; }
+  .btn-press::before { content:""; position:absolute; inset:0; background:radial-gradient(circle at var(--rx,50%) var(--ry,50%), rgba(255,255,255,.16), transparent 34%); opacity:0; transition:opacity .18s ease; pointer-events:none; }
+  .btn-press:active::before { opacity:1; }
+  .tap:focus-visible, .card-tap:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .card-tap { background-image:linear-gradient(145deg, rgba(255,255,255,.018), transparent 55%); }
+  .card-tap:hover { transform:translateY(-1px); }
+  .surface-card { backdrop-filter:none; }
+  .topbar-polished { background:linear-gradient(180deg, rgba(11,18,32,.96), rgba(11,18,32,.82)); border-bottom:1px solid rgba(140,160,196,.07); }
+  .bottom-nav-polished { box-shadow:0 -14px 30px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.025); }
+  .nav-item-polished { min-width:64px; transition:transform .18s cubic-bezier(.2,.8,.2,1), color .18s ease, background .18s ease; }
+  .nav-item-polished:active { transform:scale(.95); }
+  .nav-icon-polished { width:36px; height:30px; display:flex; align-items:center; justify-content:center; border-radius:12px; transition:background .18s ease, transform .18s ease; }
+  .nav-item-polished.is-active .nav-icon-polished { background:rgba(76,141,255,.12); transform:translateY(-1px); }
+  .toast-host { position:fixed; top:calc(12px + env(safe-area-inset-top, 0px)); left:12px; right:12px; z-index:10000; display:flex; justify-content:center; pointer-events:none; }
+  .morsoul-toast { width:min(420px, calc(100vw - 24px)); padding:11px 14px; border:1px solid rgba(140,160,196,.14); background:rgba(17,26,46,.96); box-shadow:0 16px 40px rgba(0,0,0,.28); border-radius:14px; display:flex; align-items:center; gap:10px; pointer-events:auto; backdrop-filter:blur(10px); animation:toastIn .25s cubic-bezier(.2,.8,.2,1) both; }
+  .morsoul-toast.success { border-color:rgba(63,184,139,.28); }
+  .morsoul-toast.error { border-color:rgba(229,72,77,.28); }
+  .morsoul-toast.warn { border-color:rgba(76,141,255,.28); }
+  .toast-icon { width:28px; height:28px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex:0 0 auto; font-size:14px; }
+  .success-checkmark { width:54px; height:54px; border-radius:18px; display:flex; align-items:center; justify-content:center; background:var(--accentSoft); color:var(--accent); font-size:27px; font-weight:700; animation:popIn .38s cubic-bezier(.2,.8,.25,1.35) both; }
+  .timeline-step { display:flex; gap:12px; min-height:48px; }
+  .timeline-rail { width:20px; display:flex; flex-direction:column; align-items:center; flex:0 0 20px; }
+  .timeline-dot { width:18px; height:18px; border-radius:999px; display:flex; align-items:center; justify-content:center; border:2px solid var(--hairline); background:var(--void); transition:background .3s ease, border-color .3s ease, transform .3s ease, box-shadow .3s ease; }
+  .timeline-dot.done { background:var(--accent); border-color:var(--accent); }
+  .timeline-dot.current { transform:scale(1.08); box-shadow:0 0 0 5px rgba(76,141,255,.10); animation:ringPulse 1.8s ease-out infinite; }
+  .timeline-line { width:2px; flex:1; min-height:28px; background:var(--hairline); transition:background .35s ease; }
+  .timeline-line.done { background:var(--accent); }
+  .status-badge-new { animation:badgePop .34s cubic-bezier(.2,.8,.25,1.35) both; }
+  .status-badge-new::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; display:inline-block; margin-inline-end:6px; box-shadow:0 0 0 0 currentColor; animation:badgePulse 1.7s ease-out infinite; }
+  @keyframes badgePop { from{opacity:0;transform:scale(.85)} to{opacity:1;transform:scale(1)} }
+  @keyframes badgePulse { 0%{box-shadow:0 0 0 0 rgba(76,141,255,.35)} 70%{box-shadow:0 0 0 7px rgba(76,141,255,0)} 100%{box-shadow:0 0 0 0 rgba(76,141,255,0)} }
+  @keyframes morsoulSpin { to{transform:rotate(360deg)} }
+  .skeleton { border-radius:10px; background:linear-gradient(90deg, rgba(17,26,46,.95) 25%, rgba(30,43,70,.95) 37%, rgba(17,26,46,.95) 63%); background-size:400px 100%; }
+  .input-polished { transition:border-color .18s ease, box-shadow .18s ease, background .18s ease; }
+  .input-polished:focus { border-color:rgba(76,141,255,.72) !important; box-shadow:0 0 0 3px rgba(76,141,255,.10); background:#121d34 !important; }
+  .success-surface { background:linear-gradient(145deg, rgba(63,184,139,.13), rgba(17,26,46,.98)); border:1px solid rgba(63,184,139,.22); }
+  @media (max-width: 430px) {
+    .toast-host { top:calc(8px + env(safe-area-inset-top, 0px)); }
+    .morsoul-toast { border-radius:13px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .001ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="morocco-brand-line" aria-hidden="true"></div>
+<div id="root"></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
