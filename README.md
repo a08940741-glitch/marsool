@@ -64,3 +64,16 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... npm run build
 - محاكي USSD غير للتجربة، ماشي مربوط بشي مزود اتصالات.
 
 الخريطة: © مساهمي [OpenStreetMap](https://www.openstreetmap.org/copyright).
+
+## تطبيق Android (APK)
+
+الدوسي `android/` فيه تطبيق صغير كيحل https://marsool-benimellal.netlify.app داخل WebView. كل تحديث فالموقع كيوصل للتطبيق بوحدو، بلا ما تعاود تنصب APK جديد. التطبيق كيعطي الإذن للـ GPS، لاختيار التصاور، وللاتصال بالهاتف.
+
+البناء كيخدم بلا Gradle، بالأدوات ديال Ubuntu:
+
+```bash
+sudo apt-get install android-sdk-platform-23 aapt dalvik-exchange apksigner zipalign openjdk-21-jdk-headless
+MARSOOL_KEYSTORE=/path/marsool-release.jks MARSOOL_KS_PASS=... android/build.sh
+```
+
+المفتاح ديال التوقيع (`.jks`) عمرو ما يتحط فهاد الـ repo. احتافظ بيه وبكلمة السر ديالو: Android ما كيقبل تحديث للتطبيق غير إلا كان موقع بنفس المفتاح.
