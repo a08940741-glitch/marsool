@@ -776,7 +776,7 @@ function CityMap({ markers = [], extraPlaces = [], onPick, picked, height = 420,
         <button style={btn} onClick={() => mapRef.current && mapRef.current.fitBounds(REGION_BOUNDS)}>الجهة</button>
       </div>
       {hint && (
-        <div className="absolute f-body px-3 py-1.5" style={{ bottom: 22, right: 8, left: 56, zIndex: 1000, background: "rgba(11,18,32,.85)", borderRadius: 8, color: C.ink, fontSize: 12 }}>{hint}</div>
+        <div className="absolute f-body px-3 py-1.5" style={{ bottom: 22, right: 8, left: 56, zIndex: 1000, background: "rgba(43,29,20,.82)", borderRadius: 8, color: "#fff", fontSize: 12 }}>{hint}</div>
       )}
     </div>
   );
@@ -816,7 +816,7 @@ function eligibleDrivers(locs, shifts, now) {
 }
 /* Returns { visible, rank, total, km, visibleAt } for one driver and one order. */
 function offerFor(order, me, restaurantsById, locs, shifts, now) {
-  const r = restaurantsById[order.restaurantId];
+  const r = pickupPoint(order, restaurantsById);
   if (!hasGeo(r)) return { visible: true, rank: 0, total: 0, km: null, visibleAt: order.createdAt };
   const ranked = eligibleDrivers(locs, shifts, now)
     .map((l) => ({ id: l.id, km: distKm(l, r) }))
@@ -992,6 +992,7 @@ function CustomerApp({ db, session, onLogout }) {
   const { docs: restaurants } = useCollection(db, "restaurants", (c) => c.orderBy("name"), "all");
   const { docs: myOrders } = useCollection(db, "orders", (c) => c.where("customerPhone", "==", session.phone).orderBy("createdAt", "desc").limit(20), session.phone);
   const { docs: places } = useCollection(db, "places", null, "places");
+  const pricing = pricingOf(useDoc(db, "settings/pricing"));
   const order = useDoc(db, activeOrderId ? "orders/" + activeOrderId : null);
 
   // Recover the ongoing order (or the most recent one) after reloads —
@@ -1003,32 +1004,75 @@ function CustomerApp({ db, session, onLogout }) {
     else if (myOrders.length) setActiveOrderId(myOrders[0].id);
   }, [myOrders]);
 
-  const placeOrder = async (address) => {
-    const items = (selectedRestaurant.items || []).filter((it) => cart[it.id]);
-    const total = items.reduce((s, it) => s + it.price * cart[it.id], 0) + Number(selectedRestaurant.fee || 0);
-    const ref = await db.collection("orders").add({
-      customerPhone: session.phone,
-      customerName: session.name,
-      restaurantId: selectedRestaurant.id,
-      restaurantName: selectedRestaurant.name,
-      items: items.map((it) => ({ name: it.name, price: it.price, qty: cart[it.id] })),
-      total,
-      deliveryAddress: address || "",
-      status: "placed",
-      assigned: false,
-      driverPhone: null,
-      driverName: null,
-      customerRating: null,
-      driverRating: null,
-      source: "web",
-      createdAt: Date.now(),
-    });
-    setActiveOrderId(ref.id);
+  const baseOrder = () => ({
+    customerPhone: session.phone,
+    customerName: session.name,
+    status: "placed",
+    assigned: false,
+    driverPhone: null,
+    driverName: null,
+    customerRating: null,
+    driverRating: null,
+    source: "web",
+    createdAt: Date.now(),
+  });
+  const afterPlaced = (id) => {
+    setActiveOrderId(id);
     setCart({});
     setOverlay(null);
     setTab("orders");
     playSuccess();
     showToast("تم تأكيد طلبك 🎉", "success", "✓");
+  };
+  const placeOrder = async (address, note) => {
+    const lines = cartLines(selectedRestaurant, cart);
+    const subtotal = lines.reduce((s, l) => s + lineUnit(l.item, l) * l.qty, 0);
+    const fee = Number(selectedRestaurant.fee || 0);
+    const ref = await db.collection("orders").add({
+      ...baseOrder(),
+      kind: selectedRestaurant.kind === "shop" ? "shop" : "food",
+      restaurantId: selectedRestaurant.id,
+      restaurantName: selectedRestaurant.name,
+      items: lines.map((l) => ({ name: l.item.name, price: lineUnit(l.item, l), qty: l.qty, options: choicesText(l.choices) })),
+      note: note || "",
+      deliveryFee: fee,
+      total: subtotal + fee,
+      deliveryAddress: address || "",
+    });
+    afterPlaced(ref.id);
+  };
+  const placeErrand = async ({ list, budget, address, pin, fee }) => {
+    const ref = await db.collection("orders").add({
+      ...baseOrder(),
+      kind: "errand",
+      restaurantId: null,
+      restaurantName: "📝 مشتريات من السوق",
+      items: [{ name: list, price: 0, qty: 1 }],
+      shoppingList: list,
+      budget,
+      dropoff: { name: session.name, phone: session.phone, address, ...(pin || {}) },
+      deliveryFee: fee,
+      total: fee,
+      deliveryAddress: address,
+    });
+    afterPlaced(ref.id);
+  };
+  const placeCourier = async ({ mode, desc, pickup, dropoff, fee }) => {
+    const ref = await db.collection("orders").add({
+      ...baseOrder(),
+      kind: "courier",
+      courierMode: mode,
+      restaurantId: null,
+      restaurantName: "📦 مرسول: " + desc,
+      items: [{ name: desc, price: 0, qty: 1 }],
+      itemDesc: desc,
+      pickup,
+      dropoff,
+      deliveryFee: fee,
+      total: fee,
+      deliveryAddress: dropoff.address,
+    });
+    afterPlaced(ref.id);
   };
 
   const cancelOrder = async () => {
@@ -1043,8 +1087,8 @@ function CustomerApp({ db, session, onLogout }) {
     const updates = {};
     if (restaurantStars) {
       updates.customerRating = restaurantStars;
-      const rSnap = await db.doc("restaurants/" + order.restaurantId).get();
-      if (rSnap.exists) {
+      const rSnap = order.restaurantId ? await db.doc("restaurants/" + order.restaurantId).get() : null;
+      if (rSnap && rSnap.exists) {
         const r = rSnap.data();
         await db.doc("restaurants/" + order.restaurantId).update({
           ratingSum: (r.ratingSum || 0) + restaurantStars,
@@ -1076,11 +1120,14 @@ function CustomerApp({ db, session, onLogout }) {
           <RestaurantDetail restaurant={selectedRestaurant} cart={cart} setCart={setCart}
             onBack={() => setOverlay(null)} onOpenCart={() => setOverlay("cart")} />
         )}
+        {overlay === "errand" && <ErrandScreen pricing={pricing} places={places} onBack={() => setOverlay(null)} onSubmit={placeErrand} />}
+        {overlay === "courier" && <CourierScreen pricing={pricing} places={places} session={session} onBack={() => setOverlay(null)} onSubmit={placeCourier} />}
         {overlay === "cart" && selectedRestaurant && (
           <CartScreen restaurant={selectedRestaurant} cart={cart} onBack={() => setOverlay("restaurant")} onCheckout={placeOrder} />
         )}
         {!overlay && tab === "home" && (
-          <CustomerHome restaurants={restaurants} onOpenRestaurant={(r) => { setSelectedRestaurant(r); setCart({}); setOverlay("restaurant"); }} />
+          <CustomerHome restaurants={restaurants} pricing={pricing} onErrand={() => setOverlay("errand")} onCourier={() => setOverlay("courier")}
+            onOpenRestaurant={(r) => { setSelectedRestaurant(r); setCart({}); setOverlay("restaurant"); }} />
         )}
         {!overlay && tab === "map" && (
           <CustomerMap restaurants={restaurants} places={places} onOpenRestaurant={(r) => { setSelectedRestaurant(r); setCart({}); setOverlay("restaurant"); }} />
@@ -1100,14 +1147,293 @@ function CustomerApp({ db, session, onLogout }) {
   );
 }
 
-const CUISINE_ICONS = { "مغربي": "🍲", "بيدزا": "🍕", "بيتزا": "🍕", "مشويات": "🔥", "تاكوس": "🌯", "حوت": "🐟", "برغر": "🍔", "حلويات": "🍰", "قهوة": "☕" };
+/* ---------------------------------------------------------
+   ORDER KINDS
+   food    : from a restaurant menu (default, older orders have no kind)
+   shop    : from a shop's product list (groceries, vegetables, milk...)
+   errand  : a free shopping list; the driver buys, the customer pays
+             the goods on delivery plus the errand fee
+   courier : pick something up from one person, drop it at another
+--------------------------------------------------------- */
+const DEFAULT_PRICING = { courierBase: 10, courierPerKm: 3, errandFee: 20 };
+function pricingOf(doc) { return { ...DEFAULT_PRICING, ...(doc || {}) }; }
+function courierFee(p, a, b) {
+  if (!hasGeo(a) || !hasGeo(b)) return Number(p.courierBase) || 0;
+  return Math.round(Number(p.courierBase) + Number(p.courierPerKm) * distKm(a, b));
+}
+function orderKind(o) { return (o && o.kind) || "food"; }
+// Driver share: 15% of a food/shop order; 80% of the fee of an errand or courier job.
+function driverPay(o) {
+  const k = orderKind(o);
+  if (k === "courier" || k === "errand") return Math.round(Number(o.deliveryFee != null ? o.deliveryFee : o.total || 0) * 0.8);
+  return Math.round(Number(o.total || 0) * 0.15);
+}
+function pickupPoint(order, restaurantsById) {
+  if (hasGeo(order.pickup)) return order.pickup;
+  return restaurantsById[order.restaurantId];
+}
+const KIND_LABEL = { food: "🍽️ ماكلة", shop: "🛒 سوق", errand: "📝 مشتريات", courier: "📦 مرسول" };
+
+/* Cart lines: { [key]: { itemId, qty, choices: [{ g, n, p }] } } */
+function lineUnit(item, line) { return Number(item.price || 0) + (line.choices || []).reduce((s, c) => s + Number(c.p || 0), 0); }
+function cartLines(restaurant, cart) {
+  const byId = Object.fromEntries((restaurant.items || []).map((i) => [i.id, i]));
+  return Object.entries(cart).map(([key, l]) => ({ key, ...l, item: byId[l.itemId] })).filter((l) => l.item && l.qty > 0);
+}
+function cartQtyFor(cart, itemId) { return Object.values(cart).filter((l) => l.itemId === itemId).reduce((a, l) => a + l.qty, 0); }
+function choicesText(choices) { return (choices || []).map((c) => c.n).join("، "); }
+
+function TelLink({ phone, label }) {
+  if (!phone) return null;
+  return (
+    <a href={`tel:${phone}`} className="inline-flex items-center gap-1 f-body text-xs px-3 py-1.5" style={{ background: C.oliveSoft, color: C.olive, borderRadius: 999, fontWeight: 700 }}>
+      📞 {label} · <span dir="ltr">{phone}</span>
+    </a>
+  );
+}
+
+/* What the order is: dishes with their options, the shopping list, or the
+   pickup and drop-off of a courier job. */
+function OrderSummary({ order, contacts = false }) {
+  const k = orderKind(order);
+  if (k === "courier") {
+    const leg = (title, p) => p && (
+      <div className="p-3" style={{ background: C.panelRaised, borderRadius: 12 }}>
+        <p className="f-body text-xs" style={{ color: C.inkFaint, fontWeight: 700 }}>{title}</p>
+        <p className="f-body text-sm" style={{ color: C.ink, fontWeight: 600 }}>{p.name || "—"}</p>
+        {p.address && <p className="f-body text-xs" style={{ color: C.inkMuted }}>📍 {p.address}</p>}
+        {contacts && <div className="mt-1.5"><TelLink phone={p.phone} label="اتصل" /></div>}
+      </div>
+    );
+    return (
+      <div className="flex flex-col gap-2">
+        {order.itemDesc && <p className="f-body text-sm" style={{ color: C.ink }}>📦 {order.itemDesc}</p>}
+        {leg("الاستلام من", order.pickup)}
+        {leg("التسليم لـ", order.dropoff)}
+      </div>
+    );
+  }
+  if (k === "errand") {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <p className="f-body text-sm" style={{ color: C.ink, whiteSpace: "pre-wrap" }}>{order.shoppingList}</p>
+        {order.budget ? <p className="f-body text-xs" style={{ color: C.inkMuted }}>الميزانية التقريبية: <Money value={order.budget} /> · كتتخلص عند التسليم مع الفاتورة</p> : <p className="f-body text-xs" style={{ color: C.inkMuted }}>ثمن المشتريات كيتخلص عند التسليم مع الفاتورة</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      {(order.items || []).map((it, i) => (
+        <div key={i} className="flex items-start justify-between gap-2">
+          <div>
+            <p className="f-body text-sm" style={{ color: C.ink, fontWeight: 600 }}>{it.qty} × {it.name}</p>
+            {it.options && <p className="f-body text-xs" style={{ color: C.inkMuted }}>{it.options}</p>}
+          </div>
+          <span className="f-body text-xs" style={{ color: C.inkMuted }}><Money value={it.price * it.qty} /></span>
+        </div>
+      ))}
+      {order.note && <p className="f-body text-xs mt-1" style={{ color: C.inkMuted }}>📝 {order.note}</p>}
+    </div>
+  );
+}
+
+/* Bottom sheet to choose a dish's options before adding it to the cart. */
+function OptionsSheet({ item, onClose, onAdd }) {
+  const groups = item.options || [];
+  const [sel, setSel] = useState({}); // groupId -> [choiceId]
+  const [qty, setQty] = useState(1);
+  const toggle = (g, c) => setSel((s) => {
+    const cur = s[g.id] || [];
+    if (g.type === "single") return { ...s, [g.id]: [c.id] };
+    return { ...s, [g.id]: cur.includes(c.id) ? cur.filter((x) => x !== c.id) : [...cur, c.id] };
+  });
+  const missing = groups.filter((g) => g.required && !(sel[g.id] || []).length);
+  const choices = groups.flatMap((g) => (g.choices || []).filter((c) => (sel[g.id] || []).includes(c.id)).map((c) => ({ g: g.name, n: c.name, p: Number(c.price || 0) })));
+  const unit = Number(item.price || 0) + choices.reduce((s, c) => s + c.p, 0);
+  return (
+    <div className="absolute inset-0 flex flex-col justify-end anim-fade" style={{ zIndex: 50, background: "rgba(43,29,20,.45)" }} onClick={onClose}>
+      <div className="anim-slide-up flex flex-col" style={{ background: C.void, borderRadius: "24px 24px 0 0", maxHeight: "88%" }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 p-4" style={{ borderBottom: `1px solid ${C.hairline}` }}>
+          {item.imageUrl && <img src={item.imageUrl} alt="" style={{ width: 56, height: 56, borderRadius: 14, objectFit: "cover" }} />}
+          <div className="flex-1 min-w-0">
+            <p className="f-display" style={{ color: C.ink, fontSize: 20, fontWeight: 700 }}>{item.name}</p>
+            {item.desc && <p className="f-body text-xs" style={{ color: C.inkMuted }}>{item.desc}</p>}
+          </div>
+          <button onClick={onClose} aria-label="سد" className="tap flex items-center justify-center" style={{ width: 40, height: 40, borderRadius: 999, background: C.panelRaised, color: C.ink, fontSize: 18 }}>✕</button>
+        </div>
+        <div className="overflow-y-auto p-4 flex flex-col gap-5">
+          {groups.map((g) => (
+            <div key={g.id}>
+              <div className="flex items-baseline justify-between mb-2">
+                <p className="f-body" style={{ color: C.ink, fontSize: 17, fontWeight: 700 }}>{g.name}</p>
+                <span className="f-body text-xs px-2 py-0.5" style={{ borderRadius: 999, background: g.required ? C.accentSoft : C.panelRaised, color: g.required ? C.accent : C.inkMuted, fontWeight: 600 }}>
+                  {g.required ? "ضروري" : "اختياري"} · {g.type === "single" ? "اختار واحد" : "اختار اللي بغيتي"}
+                </span>
+              </div>
+              <div className="flex flex-col gap-2">
+                {(g.choices || []).map((c) => {
+                  const on = (sel[g.id] || []).includes(c.id);
+                  return (
+                    <button key={c.id} onClick={() => toggle(g, c)} className="tap flex items-center justify-between px-4 text-right"
+                      style={{ minHeight: 50, borderRadius: 14, background: C.panel, border: `2px solid ${on ? C.accent : C.hairline}` }}>
+                      <span className="flex items-center gap-3">
+                        <span className="flex items-center justify-center" style={{ width: 22, height: 22, borderRadius: g.type === "single" ? 999 : 6, border: `2px solid ${on ? C.accent : C.inkFaint}`, background: on ? C.accent : "transparent", color: "#fff", fontSize: 13 }}>{on ? "✓" : ""}</span>
+                        <span className="f-body" style={{ color: C.ink, fontSize: 16, fontWeight: on ? 700 : 500 }}>{c.name}</span>
+                      </span>
+                      {Number(c.price) > 0 && <span className="f-body text-sm" style={{ color: C.inkMuted }}>+<Money value={c.price} /></span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="p-4 flex items-center gap-3" style={{ borderTop: `1px solid ${C.hairline}`, paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
+          <div className="flex items-center gap-2" style={{ background: C.panelRaised, borderRadius: 999, padding: 4 }}>
+            <button onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="نقص" className="tap flex items-center justify-center" style={{ width: 38, height: 38, borderRadius: 999, background: "#fff", color: C.ink, fontSize: 20, fontWeight: 700 }}>−</button>
+            <span className="f-display" style={{ minWidth: 18, textAlign: "center", fontSize: 18, fontWeight: 700, color: C.ink }}>{qty}</span>
+            <button onClick={() => setQty((q) => q + 1)} aria-label="زيد" className="tap flex items-center justify-center" style={{ width: 38, height: 38, borderRadius: 999, background: C.accent, color: "#fff", fontSize: 20, fontWeight: 700 }}>+</button>
+          </div>
+          <button disabled={missing.length > 0} onClick={() => onAdd(choices, qty)} className="btn-press flex-1 flex items-center justify-between px-4"
+            style={{ height: 50, borderRadius: 16, background: C.accent, color: "#fff", fontWeight: 700, fontSize: 16 }}>
+            <span>{missing.length ? `اختار ${missing[0].name}` : "زيد للسلة"}</span>
+            <span className="f-display"><Money value={unit * qty} /></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ScreenHeader({ title, sub, onBack }) {
+  return (
+    <div className="px-4 pt-4 pb-3 flex items-center gap-3">
+      <button onClick={onBack} aria-label="رجوع" className="tap flex items-center justify-center shrink-0" style={{ width: 44, height: 44, borderRadius: 999, background: C.panel, border: `1px solid ${C.hairline}`, color: C.ink, fontSize: 20 }}>→</button>
+      <div className="min-w-0">
+        <h2 className="f-display" style={{ color: C.ink, fontSize: 24, fontWeight: 700, lineHeight: 1.15 }}>{title}</h2>
+        {sub && <p className="f-body text-xs" style={{ color: C.inkMuted }}>{sub}</p>}
+      </div>
+    </div>
+  );
+}
+function Field({ label, children }) {
+  return (
+    <label className="block">
+      <span className="f-body text-sm block mb-1.5" style={{ color: C.ink, fontWeight: 700 }}>{label}</span>
+      {children}
+    </label>
+  );
+}
+const inputStyle = { width: "100%", background: C.panel, border: `1px solid ${C.hairline}`, borderRadius: 14, padding: "12px 14px", fontSize: 16, color: C.ink, outline: "none" };
+
+/* Free shopping list: the driver buys from the market and brings it. */
+function ErrandScreen({ pricing, places, onBack, onSubmit }) {
+  const [list, setList] = useState("");
+  const [budget, setBudget] = useState("");
+  const [address, setAddress] = useState("");
+  const [pin, setPin] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const fee = Number(pricing.errandFee) || 0;
+  const ok = list.trim() && address.trim();
+  return (
+    <div className="flex flex-col anim-fade-slide pb-4">
+      <ScreenHeader title="جيب لي من السوق" sub="كتب شنو بغيتي، والسائق يشريه ويجيبو ليك" onBack={onBack} />
+      <div className="px-4 flex flex-col gap-4">
+        <Field label="ليستة المشتريات">
+          <textarea value={list} onChange={(e) => setList(e.target.value)} rows={6} placeholder={"مثلا:\n2 كيلو ماطيشة\n1 كيلو بصلة\n3 لتر ديال الحليب\nخبز 4"} style={{ ...inputStyle, resize: "vertical", lineHeight: 1.7 }} />
+        </Field>
+        <Field label="الميزانية التقريبية (اختياري)">
+          <input value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder="بالدرهم" style={inputStyle} />
+        </Field>
+        <Field label="عنوان التوصيل">
+          <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="الحي، الزنقة، رقم الدار..." style={inputStyle} />
+        </Field>
+        <div>
+          <p className="f-body text-sm mb-1.5" style={{ color: C.ink, fontWeight: 700 }}>بلاصتك على الخريطة (اختياري)</p>
+          <CityMap height={220} extraPlaces={places} picked={pin} onPick={(lat, lng) => setPin({ lat, lng })} hint={pin ? "تحددات البلاصة ✓" : "ضغط فين كاينة الدار"} />
+        </div>
+        <div className="p-4" style={{ background: C.saffronSoft, borderRadius: 16 }}>
+          <div className="flex justify-between f-body" style={{ color: C.ink, fontWeight: 700 }}><span>ثمن الخدمة</span><span><Money value={fee} /></span></div>
+          <p className="f-body text-xs mt-1" style={{ color: C.inkMuted }}>ثمن المشتريات كتخلصو للسائق ملي يوصل، على حساب الفاتورة.</p>
+        </div>
+        <button disabled={!ok || busy} onClick={async () => { setBusy(true); await onSubmit({ list: list.trim(), budget: Number(budget) || 0, address: address.trim(), pin, fee }); setBusy(false); }}
+          className="btn-press w-full" style={{ height: 56, borderRadius: 18, background: C.accent, color: "#fff", fontWeight: 700, fontSize: 17 }}>
+          {busy ? "..." : "صيفط الطلب"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* Courier: send something to someone, or fetch something from someone. */
+function CourierScreen({ pricing, places, session, onBack, onSubmit }) {
+  const [mode, setMode] = useState("send"); // send | fetch
+  const [desc, setDesc] = useState("");
+  const [myAddress, setMyAddress] = useState("");
+  const [myPin, setMyPin] = useState(null);
+  const [otherName, setOtherName] = useState("");
+  const [otherPhone, setOtherPhone] = useState("");
+  const [otherAddress, setOtherAddress] = useState("");
+  const [otherPin, setOtherPin] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const me = { name: session.name, phone: session.phone, address: myAddress.trim(), ...(myPin || {}) };
+  const other = { name: otherName.trim(), phone: normalizePhone(otherPhone), address: otherAddress.trim(), ...(otherPin || {}) };
+  const pickup = mode === "send" ? me : other;
+  const dropoff = mode === "send" ? other : me;
+  const fee = courierFee(pricing, pickup, dropoff);
+  const km = hasGeo(pickup) && hasGeo(dropoff) ? distKm(pickup, dropoff) : null;
+  const ok = desc.trim() && myAddress.trim() && otherAddress.trim() && otherName.trim() && other.phone;
+  const tab = (id, label) => (
+    <button onClick={() => setMode(id)} className="tap flex-1 f-body" style={{ height: 48, borderRadius: 14, background: mode === id ? C.accent : "transparent", color: mode === id ? "#fff" : C.inkMuted, fontWeight: 700, fontSize: 15 }}>{label}</button>
+  );
+  return (
+    <div className="flex flex-col anim-fade-slide pb-4">
+      <ScreenHeader title="مرسول" sub="صيفط حاجة لشي واحد، ولا جيبها من عندو" onBack={onBack} />
+      <div className="px-4 flex flex-col gap-4">
+        <div className="flex p-1" style={{ background: C.panelRaised, borderRadius: 16 }}>
+          {tab("send", "📤 صيفط حاجة")}
+          {tab("fetch", "📥 جيب حاجة")}
+        </div>
+        <Field label="شنو هي الحاجة؟">
+          <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="مثلا: ساروت، وراق، كادو صغير..." style={inputStyle} />
+        </Field>
+        <div className="p-4 flex flex-col gap-3" style={{ background: C.panel, borderRadius: 18, border: `1px solid ${C.hairline}` }}>
+          <p className="f-display" style={{ color: C.ink, fontSize: 18, fontWeight: 700 }}>{mode === "send" ? "📤 من عندك" : "📥 لعندك"}</p>
+          <input value={myAddress} onChange={(e) => setMyAddress(e.target.value)} placeholder="العنوان ديالك: الحي، الزنقة، الدار..." style={inputStyle} />
+          <CityMap height={200} extraPlaces={places} picked={myPin} onPick={(lat, lng) => setMyPin({ lat, lng })} hint={myPin ? "تحددات البلاصة ديالك ✓" : "ضغط فين كاين"} />
+        </div>
+        <div className="p-4 flex flex-col gap-3" style={{ background: C.panel, borderRadius: 18, border: `1px solid ${C.hairline}` }}>
+          <p className="f-display" style={{ color: C.ink, fontSize: 18, fontWeight: 700 }}>{mode === "send" ? "📍 لعند" : "📍 من عند"}</p>
+          <input value={otherName} onChange={(e) => setOtherName(e.target.value)} placeholder="السمية" style={inputStyle} />
+          <input value={otherPhone} onChange={(e) => setOtherPhone(e.target.value)} inputMode="tel" placeholder="رقم الهاتف" style={inputStyle} />
+          <input value={otherAddress} onChange={(e) => setOtherAddress(e.target.value)} placeholder="العنوان ديالو: الحي، الزنقة، الدار..." style={inputStyle} />
+          <CityMap height={200} extraPlaces={places} picked={otherPin} onPick={(lat, lng) => setOtherPin({ lat, lng })} hint={otherPin ? "تحددات البلاصة ديالو ✓" : "ضغط فين كاين"} />
+        </div>
+        <div className="p-4" style={{ background: C.saffronSoft, borderRadius: 16 }}>
+          <div className="flex justify-between f-body" style={{ color: C.ink, fontWeight: 700, fontSize: 17 }}><span>ثمن التوصيل</span><span><Money value={fee} /></span></div>
+          <p className="f-body text-xs mt-1" style={{ color: C.inkMuted }}>
+            {km != null ? `${fmtKm(km)} · ${pricing.courierBase} د.م. + ${pricing.courierPerKm} د.م. لكل كلم` : "حدد جوج البلايص على الخريطة باش يتحسب الثمن على حساب المسافة."}
+          </p>
+        </div>
+        <button disabled={!ok || busy} onClick={async () => { setBusy(true); await onSubmit({ mode, desc: desc.trim(), pickup, dropoff, fee }); setBusy(false); }}
+          className="btn-press w-full" style={{ height: 56, borderRadius: 18, background: C.accent, color: "#fff", fontWeight: 700, fontSize: 17 }}>
+          {busy ? "..." : `صيفط المرسول · ${fee} د.م.`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const CUISINE_ICONS = { "خضرة": "🥬", "خضر وفواكه": "🥬", "بقالة": "🛒", "مواد غذائية": "🛒", "حليب": "🥛", "ألبان": "🥛", "جزارة": "🥩", "مخبزة": "🥖", "مغربي": "🍲", "بيدزا": "🍕", "بيتزا": "🍕", "مشويات": "🔥", "تاكوس": "🌯", "حوت": "🐟", "برغر": "🍔", "حلويات": "🍰", "قهوة": "☕" };
 function cuisineIcon(c) { return CUISINE_ICONS[c] || "🍽️"; }
 
-function CustomerHome({ restaurants, onOpenRestaurant }) {
+function CustomerHome({ restaurants, pricing, onOpenRestaurant, onErrand, onCourier }) {
   const [query, setQuery] = useState("");
   const [cuisine, setCuisine] = useState("all");
-  const cuisines = ["all", ...Array.from(new Set(restaurants.map((r) => r.cuisine).filter(Boolean)))];
-  const list = restaurants
+  const [section, setSection] = useState("food"); // food | shop
+  const pool = restaurants.filter((r) => (r.kind === "shop" ? "shop" : "food") === section);
+  const cuisines = ["all", ...Array.from(new Set(pool.map((r) => r.cuisine).filter(Boolean)))];
+  const list = pool
     .filter((r) => !query || r.name.includes(query) || (r.cuisine || "").includes(query) || (r.items || []).some((it) => it.name.includes(query)))
     .filter((r) => cuisine === "all" || r.cuisine === cuisine);
   return (
@@ -1115,14 +1441,41 @@ function CustomerHome({ restaurants, onOpenRestaurant }) {
       <div className="px-4 pt-4">
         <div className="zellige relative overflow-hidden" style={{ borderRadius: 22, padding: "22px 20px 20px" }}>
           <p className="f-body text-sm" style={{ color: "rgba(255,255,255,.9)" }}>التوصيل متاح فـ {SERVICE_CITY}</p>
-          <h1 className="f-display" style={{ color: "#fff", fontSize: 30, fontWeight: 700, lineHeight: 1.15, marginTop: 4 }}>شنو بغيتي<br />تاكل اليوم؟</h1>
+          <h1 className="f-display" style={{ color: "#fff", fontSize: 30, fontWeight: 700, lineHeight: 1.15, marginTop: 4 }}>{section === "shop" ? <>شنو خاصك<br />من السوق؟</> : <>شنو بغيتي<br />تاكل اليوم؟</>}</h1>
           <div className="flex items-center gap-2 px-4 mt-4" style={{ background: "#fff", borderRadius: 14, height: 50, boxShadow: "0 6px 18px rgba(0,0,0,.12)" }}>
             <span style={{ fontSize: 18 }}>🔍</span>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="قلب على مطعم ولا طبق"
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={section === "shop" ? "قلب على محل ولا سلعة" : "قلب على مطعم ولا طبق"}
               className="f-body bg-transparent outline-none w-full" style={{ color: C.ink, fontSize: 16 }} />
           </div>
         </div>
       </div>
+      <div className="grid grid-cols-3 gap-2 px-4 mt-4">
+        {[
+          { id: "food", icon: "🍽️", label: "ماكلة", on: () => { setSection("food"); setCuisine("all"); } },
+          { id: "shop", icon: "🛒", label: "السوق", on: () => { setSection("shop"); setCuisine("all"); } },
+          { id: "courier", icon: "📦", label: "مرسول", on: onCourier },
+        ].map((b) => {
+          const active = section === b.id;
+          return (
+            <button key={b.id} onClick={b.on} className="tap flex flex-col items-center justify-center gap-1" style={{ height: 84, borderRadius: 18, background: active ? C.ink : C.panel, border: `1px solid ${active ? C.ink : C.hairline}`, boxShadow: "0 2px 10px rgba(97,52,23,.06)" }}>
+              <span style={{ fontSize: 28 }}>{b.icon}</span>
+              <span className="f-body" style={{ fontSize: 15, fontWeight: 700, color: active ? "#fff" : C.ink }}>{b.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      {section === "shop" && (
+        <div className="px-4 mt-4">
+          <button onClick={onErrand} className="card-tap w-full flex items-center gap-3 p-4 text-right" style={{ background: C.saffronSoft, borderRadius: 18, border: `1px solid ${C.saffron}` }}>
+            <span className="flex items-center justify-center shrink-0" style={{ width: 54, height: 54, borderRadius: 16, background: C.saffron, fontSize: 28 }}>📝</span>
+            <span className="flex-1 min-w-0">
+              <span className="f-display block" style={{ color: C.ink, fontSize: 19, fontWeight: 700 }}>جيب لي من السوق</span>
+              <span className="f-body text-xs block" style={{ color: C.inkMuted }}>كتب الليستة ديالك (خضرة، حليب، مواد غذائية...) والسائق يشريها · الخدمة <Money value={pricing ? pricing.errandFee : 0} /></span>
+            </span>
+            <span style={{ color: C.ink, fontSize: 20 }}>←</span>
+          </button>
+        </div>
+      )}
       {cuisines.length > 2 && (
         <div className="flex gap-3 px-4 mt-5 mb-1 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
           {cuisines.map((c) => {
@@ -1139,11 +1492,11 @@ function CustomerHome({ restaurants, onOpenRestaurant }) {
         </div>
       )}
       <div className="px-4 mt-5 mb-3 flex items-baseline justify-between">
-        <h2 className="f-display" style={{ color: C.ink, fontSize: 22, fontWeight: 700 }}>المطاعم</h2>
-        <span className="f-body text-sm" style={{ color: C.inkMuted }}>{list.length} مطعم</span>
+        <h2 className="f-display" style={{ color: C.ink, fontSize: 22, fontWeight: 700 }}>{section === "shop" ? "المحلات" : "المطاعم"}</h2>
+        <span className="f-body text-sm" style={{ color: C.inkMuted }}>{list.length} {section === "shop" ? "محل" : "مطعم"}</span>
       </div>
       <div className="px-4 flex flex-col gap-4">
-        {list.length === 0 && <Empty text={restaurants.length ? "ما لقينا حتى مطعم بهاد البحث." : "ما كاين حتى مطعم مسجل دابا. صاحب التطبيق خاصو يزيد المطاعم من لوحة التحكم."} />}
+        {list.length === 0 && <Empty text={pool.length ? "ما لقينا والو بهاد البحث." : section === "shop" ? "مازال ما كاين حتى محل مسجل. تقدر تطلب بالليستة من «جيب لي من السوق»." : "ما كاين حتى مطعم مسجل دابا. صاحب التطبيق خاصو يزيد المطاعم من لوحة التحكم."} />}
         {list.map((r, idx) => {
           const avg = avgRating(r.ratingSum, r.ratingCount);
           const dishes = (r.items || []).filter((it) => it.imageUrl).slice(0, 4);
@@ -1181,10 +1534,26 @@ function CustomerHome({ restaurants, onOpenRestaurant }) {
 
 function RestaurantDetail({ restaurant, cart, setCart, onBack, onOpenCart }) {
   const items = restaurant.items || [];
-  const cartCount = Object.values(cart).reduce((a, b) => a + b, 0);
-  const cartTotal = items.reduce((sum, it) => sum + (cart[it.id] || 0) * it.price, 0);
-  const add = (id) => setCart((c) => ({ ...c, [id]: (c[id] || 0) + 1 }));
-  const remove = (id) => setCart((c) => { const n = { ...c, [id]: Math.max(0, (c[id] || 0) - 1) }; if (!n[id]) delete n[id]; return n; });
+  const lines = cartLines(restaurant, cart);
+  const cartCount = lines.reduce((a, l) => a + l.qty, 0);
+  const cartTotal = lines.reduce((s, l) => s + lineUnit(l.item, l) * l.qty, 0);
+  const [optItem, setOptItem] = useState(null);
+  const byId = Object.fromEntries(items.map((i) => [i.id, i]));
+  const addLine = (itemId, choices, qty) => setCart((c) => {
+    const key = itemId + (choices.length ? "|" + choices.map((x) => x.g + ":" + x.n).join(",") : "");
+    const cur = c[key];
+    return { ...c, [key]: { itemId, choices, qty: (cur ? cur.qty : 0) + qty } };
+  });
+  // Dishes with options open the options sheet; plain ones go straight in.
+  const add = (id) => { const it = byId[id]; if (it && (it.options || []).length) setOptItem(it); else addLine(id, [], 1); };
+  const remove = (id) => setCart((c) => {
+    const keys = Object.keys(c).filter((k) => c[k].itemId === id);
+    const k = keys[keys.length - 1]; if (!k) return c;
+    const n = { ...c, [k]: { ...c[k], qty: c[k].qty - 1 } };
+    if (n[k].qty <= 0) delete n[k];
+    return n;
+  });
+  const qtyOf = (id) => cartQtyFor(cart, id);
 
   return (
     <div className="flex flex-col h-full anim-fade-slide">
@@ -1225,7 +1594,7 @@ function RestaurantDetail({ restaurant, cart, setCart, onBack, onOpenCart }) {
         {items.length === 0 && <Empty text="هاد المطعم ماعندوش أطباق مسجلة بعد." />}
         {items.length > 0 && <h3 className="f-display" style={{ color: C.ink, fontSize: 20, fontWeight: 700 }}>المينيو</h3>}
         {items.map((it) => (
-          <div key={it.id} className="flex items-center justify-between gap-3 p-3" style={{ background: C.panel, borderRadius: 18, border: `1px solid ${C.hairline}`, boxShadow: cart[it.id] ? `0 0 0 2px ${C.accent}` : "0 2px 10px rgba(97,52,23,.05)" }}>
+          <div key={it.id} className="flex items-center justify-between gap-3 p-3" style={{ background: C.panel, borderRadius: 18, border: `1px solid ${C.hairline}`, boxShadow: qtyOf(it.id) ? `0 0 0 2px ${C.accent}` : "0 2px 10px rgba(97,52,23,.05)" }}>
             {it.imageUrl ? (
               <img src={it.imageUrl} alt={it.name} className="shrink-0" style={{ width: 92, height: 92, borderRadius: 14, objectFit: "cover" }} />
             ) : (
@@ -1234,12 +1603,13 @@ function RestaurantDetail({ restaurant, cart, setCart, onBack, onOpenCart }) {
             <div className="flex-1 min-w-0">
               <p className="f-body" style={{ color: C.ink, fontSize: 17, fontWeight: 700, lineHeight: 1.3 }}>{it.name}</p>
               {it.desc && <p className="f-body text-xs mt-0.5" style={{ color: C.inkMuted }}>{it.desc}</p>}
+              {(it.options || []).length > 0 && <p className="f-body text-xs mt-0.5" style={{ color: C.zellige, fontWeight: 600 }}>✚ فيه خيارات: {it.options.map((g) => g.name).join("، ")}</p>}
               <div className="flex items-center justify-between gap-2 mt-2">
                 <p className="f-display" style={{ color: C.accent, fontSize: 18, fontWeight: 700 }}><Money value={it.price} /></p>
-                {cart[it.id] ? (
+                {qtyOf(it.id) ? (
                   <div className="flex items-center gap-2" style={{ background: C.panelRaised, borderRadius: 999, padding: 3 }}>
                     <button onClick={() => remove(it.id)} aria-label="نقص" className="tap flex items-center justify-center" style={{ width: 34, height: 34, borderRadius: 999, background: "#fff", color: C.ink, fontSize: 20, fontWeight: 700 }}>−</button>
-                    <span key={cart[it.id]} className="f-display anim-pop" style={{ color: C.ink, minWidth: 16, textAlign: "center", fontSize: 17, fontWeight: 700 }}>{cart[it.id]}</span>
+                    <span key={qtyOf(it.id)} className="f-display anim-pop" style={{ color: C.ink, minWidth: 16, textAlign: "center", fontSize: 17, fontWeight: 700 }}>{qtyOf(it.id)}</span>
                     <button onClick={() => { add(it.id); playTick(); }} aria-label="زيد" className="tap flex items-center justify-center" style={{ width: 34, height: 34, borderRadius: 999, background: C.accent, color: "#fff", fontSize: 20, fontWeight: 700 }}>+</button>
                   </div>
                 ) : (
@@ -1258,16 +1628,18 @@ function RestaurantDetail({ restaurant, cart, setCart, onBack, onOpenCart }) {
           </button>
         </div>
       )}
+      {optItem && <OptionsSheet item={optItem} onClose={() => setOptItem(null)} onAdd={(choices, qty) => { addLine(optItem.id, choices, qty); setOptItem(null); playTick(); showToast("تزاد للسلة", "success", "🛒"); }} />}
     </div>
   );
 }
 
 function CartScreen({ restaurant, cart, onBack, onCheckout }) {
-  const items = (restaurant.items || []).filter((it) => cart[it.id]);
-  const subtotal = items.reduce((s, it) => s + it.price * cart[it.id], 0);
+  const lines = cartLines(restaurant, cart);
+  const subtotal = lines.reduce((s, l) => s + lineUnit(l.item, l) * l.qty, 0);
   const total = subtotal + Number(restaurant.fee || 0);
   const [placing, setPlacing] = useState(false);
   const [address, setAddress] = useState("");
+  const [note, setNote] = useState("");
   const minOrder = Number(restaurant.minOrder || 0);
   const belowMin = minOrder > subtotal;
   return (
@@ -1277,13 +1649,14 @@ function CartScreen({ restaurant, cart, onBack, onCheckout }) {
         <h2 className="f-display" style={{ color: C.ink, fontSize: 18, fontWeight: 700 }}>سلتك</h2>
       </div>
       <div className="flex-1 overflow-y-auto px-5 flex flex-col gap-3">
-        {items.map((it) => (
-          <div key={it.id} className="flex items-center justify-between py-2 anim-fade" style={{ borderBottom: `1px solid ${C.hairline}` }}>
-            <div>
-              <p className="f-body text-sm" style={{ color: C.ink, fontWeight: 600 }}>{it.name}</p>
-              <p className="f-body text-xs" style={{ color: C.inkFaint }}>× {cart[it.id]}</p>
+        {lines.map((l) => (
+          <div key={l.key} className="flex items-center justify-between gap-3 py-3 anim-fade" style={{ borderBottom: `1px solid ${C.hairline}` }}>
+            {l.item.imageUrl && <img src={l.item.imageUrl} alt="" className="shrink-0" style={{ width: 52, height: 52, borderRadius: 12, objectFit: "cover" }} />}
+            <div className="flex-1 min-w-0">
+              <p className="f-body" style={{ color: C.ink, fontWeight: 700, fontSize: 16 }}>{l.qty} × {l.item.name}</p>
+              {l.choices && l.choices.length > 0 && <p className="f-body text-xs" style={{ color: C.inkMuted }}>{choicesText(l.choices)}</p>}
             </div>
-            <span className="f-display text-sm" style={{ color: C.ink, fontWeight: 600 }}><Money value={it.price * cart[it.id]} /></span>
+            <span className="f-display" style={{ color: C.ink, fontWeight: 700, fontSize: 16 }}><Money value={lineUnit(l.item, l) * l.qty} /></span>
           </div>
         ))}
         <div className="mt-2 flex flex-col gap-2">
@@ -1303,9 +1676,14 @@ function CartScreen({ restaurant, cart, onBack, onCheckout }) {
               className="input-polished f-body bg-transparent outline-none w-full text-sm" style={{ color: C.ink }} />
           </div>
         </div>
+        <div>
+          <p className="f-body text-xs mb-1.5" style={{ color: C.inkMuted }}>ملاحظة (اختياري)</p>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="مثلا: بلا ملحة بزاف، ضرب الجرس مرتين..."
+            className="input-polished f-body outline-none w-full px-4 py-3" style={{ ...fieldStyle, height: "auto", color: C.ink, fontSize: 16, resize: "none" }} />
+        </div>
       </div>
       <div className="px-5 py-4">
-        <button onClick={async () => { setPlacing(true); await onCheckout(address); setPlacing(false); }}
+        <button onClick={async () => { setPlacing(true); await onCheckout(address, note.trim()); setPlacing(false); }}
           disabled={placing || belowMin || !address.trim()} data-loading={placing ? "true" : "false"} className="btn-press w-full f-body text-sm"
           style={{ background: C.accent, color: C.void, borderRadius: 14, height: 52, fontWeight: 700, opacity: (placing || belowMin || !address.trim()) ? 0.5 : 1 }}>
           {placing ? "..." : "تأكيد الطلب"}
@@ -1592,9 +1970,16 @@ function OrderTracking({ order, hasOrder, pastOrders = [], onCancel, onRate }) {
 
   return (
     <div className="px-5 pt-5 pb-4 anim-fade-slide">
-      <p className="f-body text-xs" style={{ color: C.inkMuted }}>طلبك من</p>
-      <h2 className="f-display" style={{ color: C.ink, fontSize: 19, fontWeight: 700 }}>{order.restaurantName}</h2>
+      <p className="f-body text-xs" style={{ color: C.inkMuted }}>{KIND_LABEL[orderKind(order)]}</p>
+      <h2 className="f-display" style={{ color: C.ink, fontSize: 22, fontWeight: 700 }}>{order.restaurantName}</h2>
       {order.deliveryAddress && <p className="f-body text-xs mt-1" style={{ color: C.inkFaint }}>📍 {order.deliveryAddress}</p>}
+      <div className="mt-4 p-4" style={{ background: C.panel, borderRadius: 16, border: `1px solid ${C.hairline}` }}>
+        <OrderSummary order={order} />
+        <div className="flex justify-between f-display mt-3 pt-3" style={{ borderTop: `1px solid ${C.hairline}`, color: C.ink, fontWeight: 700, fontSize: 17 }}>
+          <span>{orderKind(order) === "errand" ? "ثمن الخدمة" : "الإجمالي"}</span><span style={{ color: C.accent }}><Money value={order.total} /></span>
+        </div>
+        {order.driverName && <div className="mt-3 flex items-center justify-between gap-2"><span className="f-body text-sm" style={{ color: C.ink }}>🛵 {order.driverName}</span><TelLink phone={order.driverPhone} label="السائق" /></div>}
+      </div>
 
       <div className="mt-6 flex flex-col">
         {ORDER_STEPS.map((s, i) => {
@@ -1640,7 +2025,7 @@ function OrderTracking({ order, hasOrder, pastOrders = [], onCancel, onRate }) {
 
       {idx === 3 && !order.customerRating && !rated && onRate && (
         <div className="mt-4 p-4 anim-scale-in" style={{ background: C.panel, borderRadius: 14, border: `1px solid ${C.hairline}` }}>
-          <p className="f-body text-sm mb-2" style={{ color: C.ink, fontWeight: 600 }}>قيم المطعم</p>
+          <p className="f-body text-sm mb-2" style={{ color: C.ink, fontWeight: 600 }}>{order.restaurantId ? (orderKind(order) === "shop" ? "قيم المحل" : "قيم المطعم") : "قيم الخدمة"}</p>
           <StarRating value={rStars} onRate={setRStars} size={22} />
           {order.driverName && (
             <>
@@ -1788,7 +2173,7 @@ function DriverApp({ db, session, onLogout }) {
   };
 
   const todays = mine.filter((o) => o.status === "delivered");
-  const earnings = todays.reduce((s, o) => s + Math.round(Number(o.total || 0) * 0.15), 0);
+  const earnings = todays.reduce((s, o) => s + driverPay(o), 0);
 
   return (
     <>
@@ -1848,14 +2233,15 @@ function DriverAvailable({ offers, waiting, onDuty, onAccept, onSeen, unseen }) 
         {orders.map((o) => (
           <div key={o.id} className="card-tap p-4" style={{ background: C.panel, borderRadius: 16, border: `1px solid ${C.hairline}` }}>
             <div className="flex items-start justify-between">
-              <div>
-                <p className="f-body text-sm" style={{ color: C.ink, fontWeight: 600 }}>{o.restaurantName}</p>
-                <p className="f-body text-xs mt-0.5" style={{ color: C.inkMuted }}>{(o.items || []).length} أطباق</p>
-                {o.deliveryAddress && <p className="f-body text-xs mt-0.5" style={{ color: C.inkFaint }}>📍 {o.deliveryAddress}</p>}
-                {o._offer && o._offer.km != null && <p className="f-body text-xs mt-0.5" style={{ color: C.olive }}>🏍️ المطعم على بعد {fmtKm(o._offer.km)} منك{o._offer.rank === 0 ? " · نتا الأقرب" : ""}</p>}
+              <div className="flex-1 min-w-0">
+                <p className="f-body text-xs" style={{ color: C.inkMuted, fontWeight: 600 }}>{KIND_LABEL[orderKind(o)]}</p>
+                <p className="f-body" style={{ color: C.ink, fontWeight: 700, fontSize: 16 }}>{o.restaurantName}</p>
+                {orderKind(o) !== "courier" && o.deliveryAddress && <p className="f-body text-xs mt-0.5" style={{ color: C.inkFaint }}>📍 {o.deliveryAddress}</p>}
+                {o._offer && o._offer.km != null && <p className="f-body text-xs mt-0.5" style={{ color: C.olive }}>🏍️ {orderKind(o) === "courier" ? "الاستلام" : "المطعم"} على بعد {fmtKm(o._offer.km)} منك{o._offer.rank === 0 ? " · نتا الأقرب" : ""}</p>}
               </div>
-              <div className="flex flex-col items-end gap-1"><span className="status-badge-new f-body text-[10px] px-2 py-1" style={{ color: C.accent, background: C.accentSoft, borderRadius: 999, fontWeight: 700 }}>طلب جديد</span><p className="f-display text-base" style={{ color: C.accent, fontWeight: 700 }}><Money value={Math.round(o.total * 0.15)} /></p></div>
+              <div className="flex flex-col items-end gap-1"><span className="status-badge-new f-body text-[10px] px-2 py-1" style={{ color: C.accent, background: C.accentSoft, borderRadius: 999, fontWeight: 700 }}>طلب جديد</span><p className="f-display text-base" style={{ color: C.accent, fontWeight: 700 }}><Money value={driverPay(o)} /></p></div>
             </div>
+            <div className="mt-3 pt-3" style={{ borderTop: `1px solid ${C.hairline}` }}><OrderSummary order={o} /></div>
             <button onClick={() => onAccept(o)} className="btn-press w-full mt-3 f-body text-sm" style={{ background: C.accent, color: C.void, borderRadius: 10, height: 40, fontWeight: 700 }}>
               قبول الطلب
             </button>
@@ -1876,15 +2262,13 @@ function DriverActive({ order, onAdvance }) {
         <div className="p-4 mb-5" style={{ background: C.panel, borderRadius: 14, border: `1px solid ${C.hairline}` }}>
           <div className="flex items-center justify-between">
             <p className="f-body text-sm" style={{ color: C.ink, fontWeight: 600 }}>{order.restaurantName}</p>
-            <p className="f-display text-sm" style={{ color: C.accent, fontWeight: 700 }}><Money value={Math.round(order.total * 0.15)} /></p>
+            <p className="f-display text-sm" style={{ color: C.accent, fontWeight: 700 }}><Money value={driverPay(order)} /></p>
           </div>
-          <p className="f-body text-xs mt-1" style={{ color: C.inkMuted }}>{(order.items || []).length} أطباق · الزبون: {order.customerName}</p>
-          {order.deliveryAddress && <p className="f-body text-xs mt-1" style={{ color: C.inkFaint }}>📍 {order.deliveryAddress}</p>}
-          {order.customerPhone && (
-            <a href={`tel:${order.customerPhone}`} className="inline-block f-body text-xs mt-2 px-3 py-1.5" style={{ background: C.accentSoft, color: C.accent, borderRadius: 8, fontWeight: 600 }}>
-              📞 اتصل بالزبون
-            </a>
-          )}
+          <p className="f-body text-xs mt-1" style={{ color: C.inkMuted }}>{KIND_LABEL[orderKind(order)]} · الزبون: {order.customerName}</p>
+          {orderKind(order) !== "courier" && order.deliveryAddress && <p className="f-body text-xs mt-1" style={{ color: C.inkFaint }}>📍 {order.deliveryAddress}</p>}
+          <div className="mt-3 pt-3" style={{ borderTop: `1px solid ${C.hairline}` }}><OrderSummary order={order} contacts /></div>
+          {orderKind(order) === "errand" && <p className="f-body text-xs mt-2 p-2" style={{ background: C.saffronSoft, borderRadius: 8, color: C.ink }}>خلص المشتريات وخلي الفاتورة. الزبون كيرجع لك ثمنها + <Money value={order.deliveryFee || order.total} /> ديال الخدمة.</p>}
+          <div className="mt-2"><TelLink phone={order.customerPhone} label="الزبون" /></div>
         </div>
         <div className="flex flex-col">
           {ORDER_STEPS.map((s, i) => {
@@ -1938,7 +2322,7 @@ function DriverEarnings({ count, earnings, deliveries, rating }) {
           {deliveries.map((d) => (
             <div key={d.id} className="flex items-center justify-between py-3" style={{ borderBottom: `1px solid ${C.hairline}` }}>
               <p className="f-body text-sm" style={{ color: C.ink, fontWeight: 600 }}>{d.restaurantName}</p>
-              <span className="f-body text-sm" style={{ color: C.olive, fontWeight: 600 }}>+<Money value={Math.round(d.total * 0.15)} /></span>
+              <span className="f-body text-sm" style={{ color: C.olive, fontWeight: 600 }}>+<Money value={driverPay(d)} /></span>
             </div>
           ))}
         </div>
@@ -2052,7 +2436,7 @@ function OwnerOrders({ orders }) {
       <h1 className="f-display" style={{ color: C.ink, fontSize: 24, fontWeight: 700, marginBottom: 24 }}>الطلبات</h1>
       <div style={{ background: C.panel, borderRadius: 14, border: `1px solid ${C.hairline}`, overflow: "hidden" }}>
         <div className="grid grid-cols-7 px-5 py-3" style={{ borderBottom: `1px solid ${C.hairline}` }}>
-          {["المطعم", "الزبون", "المصدر", "السائق", "الحالة", "المبلغ", "الوقت"].map((c) => (
+          {["الطلب", "الزبون", "المصدر", "السائق", "الحالة", "المبلغ", "الوقت"].map((c) => (
             <span key={c} className="f-body text-xs" style={{ color: C.inkFaint }}>{c}</span>
           ))}
         </div>
@@ -2078,9 +2462,87 @@ function OwnerOrders({ orders }) {
   );
 }
 
+/* Owner: option groups for one dish, e.g. "الصوص" (single, required:
+   حار / حلو) or "زيادات" (multi: فلفل +3، بصل +2). */
+function ItemOptionsEditor({ item, onSave }) {
+  const [groups, setGroups] = useState(item.options || []);
+  const [gName, setGName] = useState(""); const [gType, setGType] = useState("single"); const [gReq, setGReq] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState({}); // groupId -> { n, p }
+  const inp = { height: 34, borderRadius: 8, background: C.panel, color: C.ink, border: `1px solid ${C.hairline}`, padding: "0 10px", fontSize: 13 };
+  const addGroup = () => {
+    if (!gName.trim()) return;
+    setGroups([...groups, { id: "g" + Date.now(), name: gName.trim(), type: gType, required: gReq, choices: [] }]);
+    setGName("");
+  };
+  const addChoice = (g) => {
+    const d = draft[g.id] || {}; if (!(d.n || "").trim()) return;
+    setGroups(groups.map((x) => x.id === g.id ? { ...x, choices: [...(x.choices || []), { id: "c" + Date.now(), name: d.n.trim(), price: Number(d.p) || 0 }] } : x));
+    setDraft({ ...draft, [g.id]: {} });
+  };
+  const dirty = JSON.stringify(groups) !== JSON.stringify(item.options || []);
+  return (
+    <div className="p-3 mt-2 mb-1" style={{ background: C.panelRaised, borderRadius: 12 }}>
+      <p className="f-body text-xs mb-2" style={{ color: C.inkMuted }}>مثلا: «الصوص» (اختار واحد، ضروري: حار، حلو) ولا «زيادات» (اختار اللي بغيتي: فلفل +3، بصلة +2).</p>
+      {groups.map((g) => (
+        <div key={g.id} className="mb-3 p-2" style={{ background: C.panel, borderRadius: 10, border: `1px solid ${C.hairline}` }}>
+          <div className="flex items-center justify-between">
+            <span className="f-body text-sm" style={{ color: C.ink, fontWeight: 700 }}>{g.name} <span className="text-xs" style={{ color: C.inkMuted, fontWeight: 400 }}>· {g.type === "single" ? "اختار واحد" : "بزاف"} · {g.required ? "ضروري" : "اختياري"}</span></span>
+            <button onClick={() => setGroups(groups.filter((x) => x.id !== g.id))} className="f-body text-xs" style={{ color: C.rust }}>حذف المجموعة</button>
+          </div>
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {(g.choices || []).map((c) => (
+              <span key={c.id} className="f-body text-xs px-2 py-1 flex items-center gap-1.5" style={{ background: C.panelRaised, borderRadius: 999, color: C.ink }}>
+                {c.name}{Number(c.price) > 0 ? ` +${c.price}` : ""}
+                <button onClick={() => setGroups(groups.map((x) => x.id === g.id ? { ...x, choices: x.choices.filter((y) => y.id !== c.id) } : x))} style={{ color: C.rust }}>✕</button>
+              </span>
+            ))}
+          </div>
+          <div className="flex gap-2 mt-2">
+            <input value={(draft[g.id] || {}).n || ""} onChange={(e) => setDraft({ ...draft, [g.id]: { ...(draft[g.id] || {}), n: e.target.value } })} placeholder="خيار (مثلا: حار)" style={{ ...inp, flex: 1 }} />
+            <input value={(draft[g.id] || {}).p || ""} onChange={(e) => setDraft({ ...draft, [g.id]: { ...(draft[g.id] || {}), p: e.target.value.replace(/[^0-9]/g, "") } })} placeholder="+ ثمن" inputMode="numeric" style={{ ...inp, width: 80 }} />
+            <button onClick={() => addChoice(g)} className="f-body text-xs px-3" style={{ background: C.ink, color: "#fff", borderRadius: 8, height: 34 }}>زيد</button>
+          </div>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={gName} onChange={(e) => setGName(e.target.value)} placeholder="مجموعة جديدة (مثلا: الصوص)" style={{ ...inp, flex: 1, minWidth: 160 }} />
+        <select value={gType} onChange={(e) => setGType(e.target.value)} style={inp}><option value="single">اختار واحد</option><option value="multi">اختار بزاف</option></select>
+        <label className="f-body text-xs flex items-center gap-1" style={{ color: C.ink }}><input type="checkbox" checked={gReq} onChange={(e) => setGReq(e.target.checked)} /> ضروري</label>
+        <button onClick={addGroup} className="f-body text-xs px-3" style={{ border: `1px solid ${C.hairline}`, color: C.ink, borderRadius: 8, height: 34, background: C.panel }}>+ مجموعة</button>
+      </div>
+      <button disabled={!dirty || saving} onClick={async () => { setSaving(true); await onSave(groups); setSaving(false); showToast("تحفظو الخيارات", "success", "✓"); }}
+        className="f-body text-xs px-4 mt-3" style={{ background: C.accent, color: "#fff", borderRadius: 8, height: 34, fontWeight: 700, opacity: dirty ? 1 : 0.5 }}>{saving ? "..." : "حفظ الخيارات"}</button>
+    </div>
+  );
+}
+
+function PricingEditor({ db }) {
+  const doc = useDoc(db, "settings/pricing");
+  const cur = pricingOf(doc);
+  const [v, setV] = useState(null);
+  const val = v || cur;
+  const set = (k, x) => setV({ ...val, [k]: x.replace(/[^0-9.]/g, "") });
+  const inp = { height: 40, borderRadius: 10, background: C.panel, color: C.ink, border: `1px solid ${C.hairline}`, padding: "0 12px", width: 110, fontSize: 15 };
+  return (
+    <div className="p-5 mb-6" style={{ background: C.panel, borderRadius: 14, border: `1px solid ${C.hairline}` }}>
+      <p className="f-body text-sm" style={{ color: C.ink, fontWeight: 700 }}>أثمنة المرسول والمشتريات</p>
+      <p className="f-body text-xs mt-1 mb-3" style={{ color: C.inkMuted }}>المرسول = الثمن الأساسي + الثمن لكل كلم بين الاستلام والتسليم. السائق كياخد 80% من ثمن الخدمة فهاد الطلبيات، و15% من الطلبيات ديال المطاعم والمحلات.</p>
+      <div className="flex flex-wrap items-end gap-4">
+        <label className="f-body text-xs" style={{ color: C.inkMuted }}>المرسول: الثمن الأساسي<br /><input value={val.courierBase} onChange={(e) => set("courierBase", e.target.value)} inputMode="numeric" style={inp} /></label>
+        <label className="f-body text-xs" style={{ color: C.inkMuted }}>المرسول: لكل كلم<br /><input value={val.courierPerKm} onChange={(e) => set("courierPerKm", e.target.value)} inputMode="decimal" style={inp} /></label>
+        <label className="f-body text-xs" style={{ color: C.inkMuted }}>جيب لي من السوق<br /><input value={val.errandFee} onChange={(e) => set("errandFee", e.target.value)} inputMode="numeric" style={inp} /></label>
+        <button disabled={!v} onClick={async () => { await db.doc("settings/pricing").set({ courierBase: Number(val.courierBase) || 0, courierPerKm: Number(val.courierPerKm) || 0, errandFee: Number(val.errandFee) || 0 }); setV(null); showToast("تحفظو الأثمنة", "success", "✓"); }}
+          className="f-body text-sm px-4" style={{ background: C.accent, color: "#fff", borderRadius: 10, height: 40, fontWeight: 700, opacity: v ? 1 : 0.5 }}>حفظ</button>
+      </div>
+    </div>
+  );
+}
+
 function RestaurantEditForm({ restaurant, db, onDone }) {
   const [name, setName] = useState(restaurant.name);
   const [cuisine, setCuisine] = useState(restaurant.cuisine || "");
+  const [kind, setKind] = useState(restaurant.kind === "shop" ? "shop" : "food");
   const [fee, setFee] = useState(String(restaurant.fee || 0));
   const [minOrder, setMinOrder] = useState(String(restaurant.minOrder || 0));
   const [imageUrl, setImageUrl] = useState(restaurant.imageUrl || "");
@@ -2092,7 +2554,7 @@ function RestaurantEditForm({ restaurant, db, onDone }) {
     if (!name.trim()) return;
     setSaving(true);
     await db.doc("restaurants/" + restaurant.id).update({
-      name: name.trim(), cuisine: cuisine.trim(), fee: Number(fee) || 0, minOrder: Number(minOrder) || 0, imageUrl: imageUrl || null,
+      kind, name: name.trim(), cuisine: cuisine.trim(), fee: Number(fee) || 0, minOrder: Number(minOrder) || 0, imageUrl: imageUrl || null,
       address: address.trim(), phone: normalizePhone(phone), website: website.trim(),
     });
     setSaving(false);
@@ -2108,6 +2570,7 @@ function RestaurantEditForm({ restaurant, db, onDone }) {
         <div className="flex items-center px-3" style={{ ...fieldStyle, height: 44 }}><input value={minOrder} onChange={(e) => setMinOrder(e.target.value)} placeholder="أقل طلب" inputMode="numeric" className="f-body bg-transparent outline-none w-full text-xs" style={{ color: C.ink }} /></div>
       </div>
       <div className="grid grid-cols-3 gap-3 mt-3">
+        <select value={kind} onChange={(e) => setKind(e.target.value)} className="f-body text-xs px-3" style={{ ...fieldStyle, height: 44, color: C.ink }}><option value="food">🍽️ مطعم</option><option value="shop">🛒 محل / سوق</option></select>
         <div className="flex items-center px-3" style={{ ...fieldStyle, height: 44 }}><input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="عنوان المطعم" className="f-body bg-transparent outline-none w-full text-xs" style={{ color: C.ink }} /></div>
         <div className="flex items-center px-3" style={{ ...fieldStyle, height: 44 }}><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="رقم هاتف المطعم" inputMode="tel" className="f-body bg-transparent outline-none w-full text-xs" style={{ color: C.ink }} /></div>
         <div className="flex items-center px-3" style={{ ...fieldStyle, height: 44 }}><input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="الموقع الإلكتروني (اختياري)" className="f-body bg-transparent outline-none w-full text-xs" style={{ color: C.ink }} /></div>
@@ -2124,15 +2587,18 @@ function OwnerRestaurants({ db, restaurants, session }) {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState(""); const [cuisine, setCuisine] = useState(""); const [fee, setFee] = useState(""); const [minOrder, setMinOrder] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [kind, setKind] = useState("food");
   const [address, setAddress] = useState(""); const [phone, setPhone] = useState(""); const [website, setWebsite] = useState("");
   const [expanded, setExpanded] = useState(null);
+  const [optionsFor, setOptionsFor] = useState(null);
+  const [itemDesc, setItemDesc] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [itemName, setItemName] = useState(""); const [itemPrice, setItemPrice] = useState(""); const [itemImage, setItemImage] = useState("");
 
   const save = async () => {
     if (!name.trim()) return;
     await db.collection("restaurants").add({
-      name: name.trim(), cuisine: cuisine.trim(), fee: Number(fee) || 0, minOrder: Number(minOrder) || 0, imageUrl: imageUrl || null,
+      kind, name: name.trim(), cuisine: cuisine.trim(), fee: Number(fee) || 0, minOrder: Number(minOrder) || 0, imageUrl: imageUrl || null,
       address: address.trim(), phone: normalizePhone(phone), website: website.trim(),
       ratingSum: 0, ratingCount: 0, items: [], ownerPhone: session.phone, createdAt: Date.now(),
     });
@@ -2141,9 +2607,12 @@ function OwnerRestaurants({ db, restaurants, session }) {
   const remove = async (id) => { await db.doc("restaurants/" + id).delete(); };
   const addItem = async (r) => {
     if (!itemName.trim()) return;
-    const newItem = { id: "it_" + Date.now(), name: itemName.trim(), price: Number(itemPrice) || 0, desc: "", imageUrl: itemImage || null };
+    const newItem = { id: "it_" + Date.now(), name: itemName.trim(), price: Number(itemPrice) || 0, desc: itemDesc.trim(), imageUrl: itemImage || null };
     await db.doc("restaurants/" + r.id).update({ items: [...(r.items || []), newItem] });
-    setItemName(""); setItemPrice(""); setItemImage("");
+    setItemName(""); setItemPrice(""); setItemImage(""); setItemDesc("");
+  };
+  const saveOptions = async (r, itemId, options) => {
+    await db.doc("restaurants/" + r.id).update({ items: (r.items || []).map((it) => (it.id === itemId ? { ...it, options } : it)) });
   };
   const removeItem = async (r, itemId) => {
     await db.doc("restaurants/" + r.id).update({ items: (r.items || []).filter((it) => it.id !== itemId) });
@@ -2164,7 +2633,8 @@ function OwnerRestaurants({ db, restaurants, session }) {
             <div className="flex items-center px-4" style={fieldStyle}><input value={fee} onChange={(e) => setFee(e.target.value)} placeholder="رسوم التوصيل" inputMode="numeric" className="input-polished f-body bg-transparent outline-none w-full text-sm" style={{ color: C.ink }} /></div>
             <div className="flex items-center px-4" style={fieldStyle}><input value={minOrder} onChange={(e) => setMinOrder(e.target.value)} placeholder="أقل طلب" inputMode="numeric" className="input-polished f-body bg-transparent outline-none w-full text-sm" style={{ color: C.ink }} /></div>
           </div>
-          <div className="grid grid-cols-3 gap-3 mt-3">
+          <div className="grid grid-cols-4 gap-3 mt-3">
+            <select value={kind} onChange={(e) => setKind(e.target.value)} className="f-body text-sm px-3" style={{ ...fieldStyle, color: C.ink }}><option value="food">🍽️ مطعم</option><option value="shop">🛒 محل / سوق (خضرة، بقالة، حليب...)</option></select>
             <div className="flex items-center px-4" style={fieldStyle}><input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="عنوان المطعم" className="input-polished f-body bg-transparent outline-none w-full text-sm" style={{ color: C.ink }} /></div>
             <div className="flex items-center px-4" style={fieldStyle}><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="رقم هاتف المطعم" inputMode="tel" className="input-polished f-body bg-transparent outline-none w-full text-sm" style={{ color: C.ink }} /></div>
             <div className="flex items-center px-4" style={fieldStyle}><input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="الموقع الإلكتروني (اختياري)" className="input-polished f-body bg-transparent outline-none w-full text-sm" style={{ color: C.ink }} /></div>
@@ -2202,20 +2672,25 @@ function OwnerRestaurants({ db, restaurants, session }) {
               {expanded === r.id && (
                 <div className="px-4 pb-4">
                   {(r.items || []).map((it) => (
-                    <div key={it.id} className="flex items-center gap-3 py-2" style={{ borderTop: `1px solid ${C.hairline}` }}>
+                    <div key={it.id} style={{ borderTop: `1px solid ${C.hairline}` }}>
+                    <div className="flex items-center gap-3 py-2">
                       {it.imageUrl ? (
                         <img src={it.imageUrl} alt={it.name} style={{ width: 32, height: 32, borderRadius: 8, objectFit: "cover" }} />
                       ) : (
                         <div style={{ width: 32, height: 32, borderRadius: 8, background: C.panelRaised }} />
                       )}
-                      <span className="f-body text-sm flex-1" style={{ color: C.ink }}>{it.name}</span>
+                      <span className="f-body text-sm flex-1" style={{ color: C.ink }}>{it.name}{it.desc ? <span className="text-xs" style={{ color: C.inkFaint }}> · {it.desc}</span> : null}</span>
                       <span className="f-body text-sm" style={{ color: C.inkMuted }}><Money value={it.price} /></span>
+                      <button onClick={() => setOptionsFor(optionsFor === it.id ? null : it.id)} className="f-body text-xs" style={{ color: C.zellige, fontWeight: 600 }}>خيارات{(it.options || []).length ? ` (${it.options.length})` : ""}</button>
                       <button onClick={() => removeItem(r, it.id)} className="f-body text-xs" style={{ color: C.rust }}>حذف</button>
+                    </div>
+                    {optionsFor === it.id && <ItemOptionsEditor key={it.id} item={it} onSave={(opts) => saveOptions(r, it.id, opts)} />}
                     </div>
                   ))}
                   <div className="flex items-end gap-2 mt-3">
                     <div style={{ width: 56 }}><ImagePicker label="صورة" value={itemImage} onChange={setItemImage} height={38} /></div>
-                    <div className="flex items-center px-3 flex-1" style={{ ...fieldStyle, height: 38 }}><input value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="اسم الطبق" className="f-body bg-transparent outline-none w-full text-xs" style={{ color: C.ink }} /></div>
+                    <div className="flex items-center px-3 flex-1" style={{ ...fieldStyle, height: 38 }}><input value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder={r.kind === "shop" ? "اسم السلعة" : "اسم الطبق"} className="f-body bg-transparent outline-none w-full text-xs" style={{ color: C.ink }} /></div>
+                    <div className="flex items-center px-3" style={{ ...fieldStyle, height: 38, width: 170 }}><input value={itemDesc} onChange={(e) => setItemDesc(e.target.value)} placeholder={r.kind === "shop" ? "الوحدة (كيلو، لتر...)" : "الوصف (اختياري)"} className="f-body bg-transparent outline-none w-full text-xs" style={{ color: C.ink }} /></div>
                     <div className="flex items-center px-3" style={{ ...fieldStyle, height: 38, width: 100 }}><input value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} placeholder="الثمن" inputMode="numeric" className="f-body bg-transparent outline-none w-full text-xs" style={{ color: C.ink }} /></div>
                     <button onClick={() => addItem(r)} className="f-body text-xs px-3" style={{ background: C.accent, color: C.void, borderRadius: 8, height: 38 }}>زيادة</button>
                   </div>
@@ -2268,6 +2743,7 @@ function OwnerSettings({ db, onLogout }) {
   return (
     <div>
       <h1 className="f-display" style={{ color: C.ink, fontSize: 24, fontWeight: 700, marginBottom: 24 }}>الإعدادات</h1>
+      <PricingEditor db={db} />
       <div className="p-6" style={{ background: C.rustSoft, borderRadius: 14, border: `1px solid ${C.rust}` }}>
         <p className="f-body text-sm" style={{ color: C.ink, fontWeight: 700 }}>منطقة الخطر</p>
         <p className="f-body text-sm mt-2" style={{ color: C.inkMuted, maxWidth: 480 }}>
