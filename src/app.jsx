@@ -6,11 +6,12 @@ const { useState, useEffect, useMemo, useRef } = React;
 const BRAND = "مرسول";
 const SERVICE_CITY = "بني ملال";
 const C = {
-  void: "#0B1220", panel: "#111A2E", panelRaised: "#16213A", hairline: "#22304C",
-  ink: "#EAF1FC", inkMuted: "#8CA0C4", inkFaint: "#5C6E90",
-  accent: "#4C8DFF", accentSoft: "rgba(76,141,255,0.16)",
-  olive: "#3FB88B", oliveSoft: "rgba(63,184,139,0.16)",
-  rust: "#E5484D", rustSoft: "rgba(229,72,77,0.14)",
+  void: "#FFF8F1", panel: "#FFFFFF", panelRaised: "#FFF1E4", hairline: "#F1E1CF",
+  ink: "#2B1D14", inkMuted: "#76604F", inkFaint: "#A48D7B",
+  accent: "#D4422A", accentSoft: "rgba(212,66,42,0.10)",
+  saffron: "#F4A622", saffronSoft: "rgba(244,166,34,0.16)", zellige: "#0F6E8C",
+  olive: "#0E8A5F", oliveSoft: "rgba(14,138,95,0.12)",
+  rust: "#C62828", rustSoft: "rgba(198,40,40,0.10)",
 };
 const fieldStyle = { background: C.panel, border: `1px solid ${C.hairline}`, borderRadius: 12, height: 46 };
 function Money({ value }) { return <span>{Number(value) || 0} د.م.</span>; }
@@ -437,12 +438,12 @@ function AuthScreen({ db, onLogin, lockRole }) {
     <div className="flex flex-col h-full px-6 pt-14 pb-8" dir="rtl">
       <div className="flex-1 overflow-y-auto">
         <div
-          className="flex items-center justify-center f-display mb-5"
-          style={{ width: 56, height: 56, borderRadius: 16, background: C.accentSoft, color: C.accent, fontSize: 22, fontWeight: 700 }}
+          className="zellige flex items-center justify-center f-display mb-5"
+          style={{ width: 64, height: 64, borderRadius: 20, color: "#fff", fontSize: 30, fontWeight: 700 }}
         >
           {BRAND[0]}
         </div>
-        <h1 className="f-display" style={{ color: C.ink, fontSize: 24, fontWeight: 700 }}>
+        <h1 className="f-display" style={{ color: C.ink, fontSize: 30, fontWeight: 700 }}>
           {mode === "login" ? "مرحبا بيك من جديد" : "أنشئ حسابك"}
         </h1>
         <p className="f-body text-sm mt-1.5" style={{ color: C.inkMuted }}>
@@ -565,9 +566,9 @@ function OwnerAuthScreen({ db, onLogin, onBack }) {
   };
 
   return (
-    <div className="w-full h-full flex items-center justify-center" style={{ background: `radial-gradient(circle at 50% 0%, #152238 0%, ${C.void} 60%)`, minHeight: 640 }}>
+    <div className="w-full h-full flex items-center justify-center" style={{ background: C.void, minHeight: 640 }}>
       <div className="f-body" dir="rtl" style={{ width: 380, padding: 8 }}>
-        <div className="flex items-center justify-center f-display mb-5" style={{ width: 52, height: 52, borderRadius: 14, background: C.accentSoft, color: C.accent, fontSize: 20, fontWeight: 700 }}>
+        <div className="zellige flex items-center justify-center f-display mb-5" style={{ width: 60, height: 60, borderRadius: 18, color: "#fff", fontSize: 28, fontWeight: 700 }}>
           {BRAND[0]}
         </div>
         <h1 className="f-display" style={{ color: C.ink, fontSize: 24, fontWeight: 700 }}>
@@ -611,13 +612,16 @@ function OwnerAuthScreen({ db, onLogin, onBack }) {
 --------------------------------------------------------- */
 function TopBar({ title, sub, onLogout }) {
   return (
-    <div className="topbar-polished flex items-center justify-between px-5 pt-5 pb-3">
-      <div>
-        <div className="f-display" style={{ color: C.ink, fontSize: 20, fontWeight: 700 }}>{title}</div>
-        {sub && <p className="f-body text-xs mt-0.5" style={{ color: C.inkFaint }}>{sub}</p>}
+    <div className="topbar-polished flex items-center justify-between gap-3 px-5" style={{ paddingTop: "max(14px, env(safe-area-inset-top))", paddingBottom: 12 }}>
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="zellige flex items-center justify-center f-display shrink-0" style={{ width: 42, height: 42, borderRadius: 14, color: "#fff", fontSize: 22, fontWeight: 700 }}>م</div>
+        <div className="min-w-0">
+          <div className="f-display" style={{ color: C.ink, fontSize: 22, fontWeight: 700, lineHeight: 1.1 }}>{title}</div>
+          {sub && <p className="f-body text-xs truncate" style={{ color: C.inkMuted }}>📍 {sub}</p>}
+        </div>
       </div>
       {onLogout && (
-        <button onClick={onLogout} className="f-body text-xs" style={{ color: C.rust }}>خروج</button>
+        <button onClick={onLogout} className="tap f-body text-xs px-3" style={{ color: C.inkMuted, border: `1px solid ${C.hairline}`, borderRadius: 999, height: 34 }}>خروج</button>
       )}
     </div>
   );
@@ -628,9 +632,9 @@ function BottomNav({ items, active, onChange }) {
       {items.map((it) => {
         const isActive = active === it.id;
         return (
-          <button key={it.id} onClick={() => { onChange(it.id); playTick(); }} aria-current={isActive ? "page" : undefined} className={`nav-item-polished flex flex-col items-center gap-1 py-1.5 px-3 ${isActive ? "is-active" : ""}`}>
-            <span className="nav-icon-polished" style={{ color: isActive ? C.accent : C.inkFaint, fontSize: 18 }}>{it.emoji}</span>
-            <span className="f-body text-[11px]" style={{ color: isActive ? C.accent : C.inkFaint, fontWeight: isActive ? 600 : 400 }}>{it.label}</span>
+          <button key={it.id} onClick={() => { onChange(it.id); playTick(); }} aria-current={isActive ? "page" : undefined} className={`nav-item-polished flex flex-col items-center gap-0.5 py-1 px-2 ${isActive ? "is-active" : ""}`}>
+            <span className="nav-icon-polished" style={{ fontSize: 20, filter: isActive ? "none" : "grayscale(.6)", opacity: isActive ? 1 : 0.75 }}>{it.emoji}</span>
+            <span className="f-body" style={{ fontSize: 12, color: isActive ? C.accent : C.inkMuted, fontWeight: isActive ? 700 : 500 }}>{it.label}</span>
           </button>
         );
       })}
@@ -640,7 +644,7 @@ function BottomNav({ items, active, onChange }) {
 function SectionTitle({ children, sub }) {
   return (
     <div className="px-5 mb-3 flex items-baseline justify-between">
-      <h2 className="f-display" style={{ color: C.ink, fontSize: 17, fontWeight: 600 }}>{children}</h2>
+      <h2 className="f-display" style={{ color: C.ink, fontSize: 20, fontWeight: 700 }}>{children}</h2>
       {sub && <span className="f-body text-xs" style={{ color: C.inkFaint }}>{sub}</span>}
     </div>
   );
@@ -1096,63 +1100,76 @@ function CustomerApp({ db, session, onLogout }) {
   );
 }
 
+const CUISINE_ICONS = { "مغربي": "🍲", "بيدزا": "🍕", "بيتزا": "🍕", "مشويات": "🔥", "تاكوس": "🌯", "حوت": "🐟", "برغر": "🍔", "حلويات": "🍰", "قهوة": "☕" };
+function cuisineIcon(c) { return CUISINE_ICONS[c] || "🍽️"; }
+
 function CustomerHome({ restaurants, onOpenRestaurant }) {
   const [query, setQuery] = useState("");
   const [cuisine, setCuisine] = useState("all");
   const cuisines = ["all", ...Array.from(new Set(restaurants.map((r) => r.cuisine).filter(Boolean)))];
   const list = restaurants
-    .filter((r) => !query || r.name.includes(query) || (r.cuisine || "").includes(query))
+    .filter((r) => !query || r.name.includes(query) || (r.cuisine || "").includes(query) || (r.items || []).some((it) => it.name.includes(query)))
     .filter((r) => cuisine === "all" || r.cuisine === cuisine);
   return (
-    <div className="pb-4 anim-fade-slide">
-      <div className="px-5 pb-4">
-        <p className="f-body text-sm" style={{ color: C.inkMuted }}>التوصيل متاح حاليا فـ {SERVICE_CITY}</p>
-        <h1 className="f-display" style={{ color: C.ink, fontSize: 22, fontWeight: 700, marginTop: 2 }}>طعام يستاهل الانتظار</h1>
-      </div>
-      <div className="px-5 mb-4">
-        <div className="flex items-center gap-2 px-4" style={{ ...fieldStyle }}>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث عن مطعم"
-            className="input-polished f-body bg-transparent outline-none w-full text-sm" style={{ color: C.ink }} />
+    <div className="pb-6 anim-fade-slide">
+      <div className="px-4 pt-4">
+        <div className="zellige relative overflow-hidden" style={{ borderRadius: 22, padding: "22px 20px 20px" }}>
+          <p className="f-body text-sm" style={{ color: "rgba(255,255,255,.9)" }}>التوصيل متاح فـ {SERVICE_CITY}</p>
+          <h1 className="f-display" style={{ color: "#fff", fontSize: 30, fontWeight: 700, lineHeight: 1.15, marginTop: 4 }}>شنو بغيتي<br />تاكل اليوم؟</h1>
+          <div className="flex items-center gap-2 px-4 mt-4" style={{ background: "#fff", borderRadius: 14, height: 50, boxShadow: "0 6px 18px rgba(0,0,0,.12)" }}>
+            <span style={{ fontSize: 18 }}>🔍</span>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="قلب على مطعم ولا طبق"
+              className="f-body bg-transparent outline-none w-full" style={{ color: C.ink, fontSize: 16 }} />
+          </div>
         </div>
       </div>
       {cuisines.length > 2 && (
-        <div className="flex gap-2 px-5 mb-4 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+        <div className="flex gap-3 px-4 mt-5 mb-1 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
           {cuisines.map((c) => {
             const active = cuisine === c;
             return (
-              <button key={c} onClick={() => setCuisine(c)} className="tap f-body text-sm px-4 py-2 shrink-0"
-                style={{ borderRadius: 999, border: `1px solid ${active ? C.accent : C.hairline}`, background: active ? C.accentSoft : "transparent", color: active ? C.accent : C.inkMuted, fontWeight: active ? 600 : 400 }}>
-                {c === "all" ? "الكل" : c}
+              <button key={c} onClick={() => setCuisine(c)} className="tap flex flex-col items-center gap-1.5 shrink-0" style={{ width: 70 }}>
+                <span className="flex items-center justify-center" style={{ width: 62, height: 62, borderRadius: 20, fontSize: 28, background: active ? C.accent : C.panelRaised, border: `2px solid ${active ? C.accent : C.hairline}`, boxShadow: active ? "0 6px 16px rgba(212,66,42,.28)" : "none" }}>
+                  {c === "all" ? "✨" : cuisineIcon(c)}
+                </span>
+                <span className="f-body" style={{ fontSize: 13, color: active ? C.accent : C.inkMuted, fontWeight: active ? 700 : 600 }}>{c === "all" ? "الكل" : c}</span>
               </button>
             );
           })}
         </div>
       )}
-      <SectionTitle sub={`${list.length} مطعم`}>المطاعم</SectionTitle>
-      <div className="px-5 flex flex-col gap-3">
-        {list.length === 0 && <Empty text="ما كاين حتى مطعم مسجل دابا. صاحب التطبيق خاصو يزيد المطاعم من لوحة التحكم." />}
+      <div className="px-4 mt-5 mb-3 flex items-baseline justify-between">
+        <h2 className="f-display" style={{ color: C.ink, fontSize: 22, fontWeight: 700 }}>المطاعم</h2>
+        <span className="f-body text-sm" style={{ color: C.inkMuted }}>{list.length} مطعم</span>
+      </div>
+      <div className="px-4 flex flex-col gap-4">
+        {list.length === 0 && <Empty text={restaurants.length ? "ما لقينا حتى مطعم بهاد البحث." : "ما كاين حتى مطعم مسجل دابا. صاحب التطبيق خاصو يزيد المطاعم من لوحة التحكم."} />}
         {list.map((r, idx) => {
           const avg = avgRating(r.ratingSum, r.ratingCount);
+          const dishes = (r.items || []).filter((it) => it.imageUrl).slice(0, 4);
           return (
-          <button key={r.id} onClick={() => onOpenRestaurant(r)} className="card-tap anim-fade-slide flex items-stretch text-right overflow-hidden"
-            style={{ background: C.panel, borderRadius: 14, border: `1px solid ${C.hairline}`, animationDelay: `${Math.min(idx, 6) * 0.04}s` }}>
-            <div style={{ width: 5, background: C.accent }} />
-            {r.imageUrl ? (
-              <img src={r.imageUrl} alt={r.name} className="shrink-0" style={{ width: 60, objectFit: "cover" }} />
-            ) : (
-              <div className="flex items-center justify-center f-display shrink-0" style={{ width: 60, color: C.accent, fontSize: 24, fontWeight: 700, background: C.panelRaised }}>
-                {r.name[0]}
+          <button key={r.id} onClick={() => onOpenRestaurant(r)} className="card-tap anim-fade-slide text-right overflow-hidden"
+            style={{ background: C.panel, borderRadius: 20, border: `1px solid ${C.hairline}`, animationDelay: `${Math.min(idx, 6) * 0.04}s` }}>
+            <div className="relative" style={{ height: 150, background: C.panelRaised }}>
+              {r.imageUrl ? (
+                <img src={r.imageUrl} alt={r.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              ) : (
+                <div className="zellige w-full h-full flex items-center justify-center" style={{ fontSize: 54 }}>{cuisineIcon(r.cuisine)}</div>
+              )}
+              {dishes.length > 0 && (
+                <div className="absolute flex gap-1.5" style={{ bottom: 10, left: 10 }}>
+                  {dishes.map((it) => <img key={it.id} src={it.imageUrl} alt="" style={{ width: 40, height: 40, borderRadius: 12, objectFit: "cover", border: "2px solid #fff", boxShadow: "0 2px 8px rgba(0,0,0,.18)" }} />)}
+                </div>
+              )}
+              {avg && <span className="absolute f-body" style={{ top: 10, right: 10, background: "#fff", color: C.ink, borderRadius: 999, padding: "3px 10px", fontSize: 13, fontWeight: 700 }}><span style={{ color: C.saffron }}>★</span> {avg}</span>}
+            </div>
+            <div className="px-4 py-3">
+              <p className="f-display" style={{ color: C.ink, fontSize: 20, fontWeight: 700 }}>{r.name}</p>
+              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                <span className="f-body text-xs px-2.5 py-1" style={{ background: C.panelRaised, color: C.inkMuted, borderRadius: 999, fontWeight: 600 }}>{cuisineIcon(r.cuisine)} {r.cuisine || "—"}</span>
+                <span className="f-body text-xs px-2.5 py-1" style={{ background: C.oliveSoft, color: C.olive, borderRadius: 999, fontWeight: 600 }}>🛵 التوصيل <Money value={r.fee} /></span>
+                {r.minOrder ? <span className="f-body text-xs" style={{ color: C.inkFaint }}>أقل طلب {r.minOrder} د.م.</span> : null}
               </div>
-            )}
-            <div className="flex-1 px-4 py-3 flex flex-col justify-center gap-1">
-              <div className="flex items-center gap-2">
-                <span className="f-body" style={{ color: C.ink, fontSize: 15, fontWeight: 600 }}>{r.name}</span>
-                {avg && <span className="f-body text-xs" style={{ color: C.accent }}>★ {avg}</span>}
-              </div>
-              <span className="f-body text-xs" style={{ color: C.inkMuted }}>{r.cuisine || "—"} · رسوم <Money value={r.fee} /></span>
-              <span className="f-body text-xs" style={{ color: C.inkFaint }}>
-                {(r.items || []).length} أطباق{r.minOrder ? ` · أقل طلب ${r.minOrder} د.م.` : ""}
-              </span>
             </div>
           </button>
           );
@@ -1171,16 +1188,25 @@ function RestaurantDetail({ restaurant, cart, setCart, onBack, onOpenCart }) {
 
   return (
     <div className="flex flex-col h-full anim-fade-slide">
-      {restaurant.imageUrl && (
-        <img src={restaurant.imageUrl} alt={restaurant.name} className="anim-fade" style={{ width: "100%", height: 140, objectFit: "cover" }} />
-      )}
-      <div className="px-5 pt-5 pb-4 flex items-center gap-3">
-        <button onClick={onBack} className="tap p-1 -ml-1" style={{ color: C.ink }}>→</button>
-        <div className="flex-1">
-          <h2 className="f-display" style={{ color: C.ink, fontSize: 18, fontWeight: 700 }}>{restaurant.name}</h2>
-          <p className="f-body text-xs" style={{ color: C.inkMuted }}>{restaurant.cuisine || "—"}</p>
+      <div className="relative shrink-0" style={{ height: 190, background: C.panelRaised }}>
+        {restaurant.imageUrl ? (
+          <img src={restaurant.imageUrl} alt={restaurant.name} className="anim-fade" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        ) : (
+          <div className="zellige w-full h-full flex items-center justify-center" style={{ fontSize: 64 }}>{cuisineIcon(restaurant.cuisine)}</div>
+        )}
+        <button onClick={onBack} aria-label="رجوع" className="tap absolute flex items-center justify-center" style={{ top: 12, right: 12, width: 44, height: 44, borderRadius: 999, background: "#fff", color: C.ink, fontSize: 22, boxShadow: "0 4px 14px rgba(0,0,0,.18)" }}>→</button>
+      </div>
+      <div className="px-4 relative" style={{ marginTop: -28 }}>
+        <div style={{ background: C.panel, borderRadius: 20, padding: "14px 16px", border: `1px solid ${C.hairline}`, boxShadow: "0 8px 24px rgba(97,52,23,.10)" }}>
+          <h2 className="f-display" style={{ color: C.ink, fontSize: 24, fontWeight: 700, lineHeight: 1.2 }}>{restaurant.name}</h2>
+          <div className="flex flex-wrap items-center gap-2 mt-1.5">
+            <span className="f-body text-xs px-2.5 py-1" style={{ background: C.panelRaised, color: C.inkMuted, borderRadius: 999, fontWeight: 600 }}>{cuisineIcon(restaurant.cuisine)} {restaurant.cuisine || "—"}</span>
+            <span className="f-body text-xs px-2.5 py-1" style={{ background: C.oliveSoft, color: C.olive, borderRadius: 999, fontWeight: 600 }}>🛵 <Money value={restaurant.fee} /></span>
+            {restaurant.minOrder ? <span className="f-body text-xs" style={{ color: C.inkFaint }}>أقل طلب {restaurant.minOrder} د.م.</span> : null}
+          </div>
         </div>
       </div>
+      <div className="pt-3" />
       {(restaurant.address || restaurant.phone || restaurant.website) && (
         <div className="px-5 pb-4 flex flex-col gap-1.5">
           {restaurant.address && <p className="f-body text-xs" style={{ color: C.inkMuted }}>📍 {restaurant.address}</p>}
@@ -1195,35 +1221,40 @@ function RestaurantDetail({ restaurant, cart, setCart, onBack, onOpenCart }) {
           </div>
         </div>
       )}
-      <div className="flex-1 overflow-y-auto px-5 pb-4 flex flex-col gap-3">
+      <div className="flex-1 px-4 pb-4 flex flex-col gap-3">
         {items.length === 0 && <Empty text="هاد المطعم ماعندوش أطباق مسجلة بعد." />}
+        {items.length > 0 && <h3 className="f-display" style={{ color: C.ink, fontSize: 20, fontWeight: 700 }}>المينيو</h3>}
         {items.map((it) => (
-          <div key={it.id} className="flex items-center justify-between gap-3 py-3" style={{ borderBottom: `1px solid ${C.hairline}` }}>
-            {it.imageUrl && (
-              <img src={it.imageUrl} alt={it.name} style={{ width: 56, height: 56, borderRadius: 10, objectFit: "cover" }} />
-            )}
-            <div className="flex-1">
-              <p className="f-body" style={{ color: C.ink, fontSize: 14, fontWeight: 600 }}>{it.name}</p>
-              {it.desc && <p className="f-body text-xs mt-0.5" style={{ color: C.inkMuted }}>{it.desc}</p>}
-              <p className="f-display text-sm mt-1.5" style={{ color: C.accent, fontWeight: 600 }}><Money value={it.price} /></p>
-            </div>
-            {cart[it.id] ? (
-              <div className="flex items-center gap-3">
-                <button onClick={() => { add(it.id); playTick(); }} className="tap flex items-center justify-center" style={{ width: 26, height: 26, borderRadius: 999, background: C.accent, color: C.void }}>+</button>
-                <span key={cart[it.id]} className="f-body text-sm anim-pop" style={{ color: C.ink, minWidth: 12, textAlign: "center" }}>{cart[it.id]}</span>
-                <button onClick={() => remove(it.id)} className="tap flex items-center justify-center" style={{ width: 26, height: 26, borderRadius: 999, border: `1px solid ${C.hairline}`, color: C.inkMuted }}>−</button>
-              </div>
+          <div key={it.id} className="flex items-center justify-between gap-3 p-3" style={{ background: C.panel, borderRadius: 18, border: `1px solid ${C.hairline}`, boxShadow: cart[it.id] ? `0 0 0 2px ${C.accent}` : "0 2px 10px rgba(97,52,23,.05)" }}>
+            {it.imageUrl ? (
+              <img src={it.imageUrl} alt={it.name} className="shrink-0" style={{ width: 92, height: 92, borderRadius: 14, objectFit: "cover" }} />
             ) : (
-              <button onClick={() => { add(it.id); playTick(); }} className="tap flex items-center justify-center" style={{ width: 30, height: 30, borderRadius: 999, border: `1px solid ${C.accent}`, color: C.accent }}>+</button>
+              <div className="shrink-0 flex items-center justify-center" style={{ width: 92, height: 92, borderRadius: 14, background: C.panelRaised, fontSize: 34 }}>🍽️</div>
             )}
+            <div className="flex-1 min-w-0">
+              <p className="f-body" style={{ color: C.ink, fontSize: 17, fontWeight: 700, lineHeight: 1.3 }}>{it.name}</p>
+              {it.desc && <p className="f-body text-xs mt-0.5" style={{ color: C.inkMuted }}>{it.desc}</p>}
+              <div className="flex items-center justify-between gap-2 mt-2">
+                <p className="f-display" style={{ color: C.accent, fontSize: 18, fontWeight: 700 }}><Money value={it.price} /></p>
+                {cart[it.id] ? (
+                  <div className="flex items-center gap-2" style={{ background: C.panelRaised, borderRadius: 999, padding: 3 }}>
+                    <button onClick={() => remove(it.id)} aria-label="نقص" className="tap flex items-center justify-center" style={{ width: 34, height: 34, borderRadius: 999, background: "#fff", color: C.ink, fontSize: 20, fontWeight: 700 }}>−</button>
+                    <span key={cart[it.id]} className="f-display anim-pop" style={{ color: C.ink, minWidth: 16, textAlign: "center", fontSize: 17, fontWeight: 700 }}>{cart[it.id]}</span>
+                    <button onClick={() => { add(it.id); playTick(); }} aria-label="زيد" className="tap flex items-center justify-center" style={{ width: 34, height: 34, borderRadius: 999, background: C.accent, color: "#fff", fontSize: 20, fontWeight: 700 }}>+</button>
+                  </div>
+                ) : (
+                  <button onClick={() => { add(it.id); playTick(); }} aria-label="زيد للسلة" className="tap flex items-center justify-center shrink-0" style={{ width: 40, height: 40, borderRadius: 999, background: C.accent, color: "#fff", fontSize: 22, fontWeight: 700, boxShadow: "0 4px 12px rgba(212,66,42,.3)" }}>+</button>
+                )}
+              </div>
+            </div>
           </div>
         ))}
       </div>
       {cartCount > 0 && (
-        <div className="px-5 pb-4 anim-fade-slide">
-          <button onClick={onOpenCart} className="btn-press w-full flex items-center justify-between px-5" style={{ background: C.accent, borderRadius: 14, height: 52 }}>
-            <span className="f-body text-sm" style={{ color: C.void, fontWeight: 700 }}>عرض السلة · {cartCount}</span>
-            <span className="f-display text-sm" style={{ color: C.void, fontWeight: 700 }}><Money value={cartTotal} /></span>
+        <div className="px-4 pb-4 pt-6 anim-fade-slide" style={{ position: "sticky", bottom: 0, background: `linear-gradient(to top, ${C.void} 65%, rgba(255,248,241,0))` }}>
+          <button onClick={onOpenCart} className="btn-press w-full flex items-center justify-between px-5" style={{ background: C.accent, borderRadius: 18, height: 58, boxShadow: "0 8px 22px rgba(212,66,42,.32)" }}>
+            <span className="f-body" style={{ color: "#fff", fontWeight: 700, fontSize: 16 }}>🛒 شوف السلة · {cartCount}</span>
+            <span className="f-display" style={{ color: "#fff", fontWeight: 700, fontSize: 18 }}><Money value={cartTotal} /></span>
           </button>
         </div>
       )}
@@ -2361,8 +2392,8 @@ function OwnerDrivers({ drivers, driverCodeDoc, db, shifts = DEFAULT_SHIFTS, dri
 --------------------------------------------------------- */
 function PhoneFrame({ children }) {
   return (
-    <div className="w-full h-full flex items-center justify-center" style={{ background: `radial-gradient(circle at 50% 0%, #152238 0%, ${C.void} 60%)`, minHeight: 640, padding: "24px 12px" }}>
-      <div className="f-body flex flex-col overflow-hidden app-shell" dir="rtl" style={{ width: 390, height: 720, maxHeight: "92vh", background: C.void, borderRadius: 32, border: `1px solid ${C.hairline}`, boxShadow: "0 30px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(76,141,255,.04)" }}>
+    <div className="phone-stage page-backdrop">
+      <div className="phone-shell f-body flex flex-col overflow-hidden app-shell" dir="rtl">
         {children}
       </div>
     </div>
@@ -2606,7 +2637,7 @@ function DbUnavailable() {
   return (
     <div
       className="w-full h-full flex items-center justify-center"
-      style={{ minHeight: "100vh", background: `radial-gradient(circle at 50% 0%, #152238 0%, ${C.void} 60%)`, padding: "24px 12px" }}
+      style={{ minHeight: "100vh", background: C.void, padding: "24px 12px" }}
       dir="rtl"
     >
       <div className="f-body text-center anim-scale-in surface-card px-8 py-10" style={{ maxWidth: 380, borderRadius: 24 }}>
